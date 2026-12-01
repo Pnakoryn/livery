@@ -206,22 +206,32 @@ func Sum(data []byte) string {
 // (1 and 1.0 differ): a changed spelling counts as an edit, which blocks the run instead of
 // overwriting something the user may have meant.
 func SumJSON(v json.RawMessage) (string, error) {
+	c, err := Canonical(v)
+	if err != nil {
+		return "", err
+	}
+	return Sum(c), nil
+}
+
+// Canonical is v decoded and re-encoded compact with sorted keys and no HTML escaping: the
+// form SumJSON checksums.
+func Canonical(v json.RawMessage) ([]byte, error) {
 	dec := json.NewDecoder(bytes.NewReader(v))
 	dec.UseNumber()
 	var x any
 	if err := dec.Decode(&x); err != nil {
-		return "", err
+		return nil, err
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return "", errors.New("data after the JSON value")
+		return nil, errors.New("data after the JSON value")
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(x); err != nil {
-		return "", err
+		return nil, err
 	}
-	return Sum(bytes.TrimSuffix(buf.Bytes(), []byte("\n"))), nil
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
 // Tilde returns abs as "~/..." when it is under home, else abs unchanged.

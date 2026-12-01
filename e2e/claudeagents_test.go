@@ -59,7 +59,7 @@ func TestClaudeAgents(t *testing.T) {
 		commit(t, j.src, "v0.1.1", func() {
 			writeFile(t, filepath.Join(j.src, "base/claude/commands/x.md"), "x\n")
 		})
-		const msg = "only files below agents/ are copied for Claude Code"
+		const msg = "only files below agents/, hooks/ and settings/<name>.json are used for Claude Code"
 		_, errs := j.expect(2, "setup", "--source", j.src, "--harness", "claude", "--team", "")
 		j.has(errs, "claude/commands/x.md: "+msg)
 		out, _ := j.expect(1, "check", j.src) // check reports a render error as a finding

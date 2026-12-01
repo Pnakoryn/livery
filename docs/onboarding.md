@@ -70,7 +70,7 @@ To import only some items, repeat `--only KIND/NAME`, for example `--only skill/
 | `instructions/<name>.md` | An instruction; `globs` in the frontmatter limit it to matching files |
 | `mcp/<server>.json` | One MCP server |
 | `kiro/` | Files that only Kiro knows, in Kiro's own layout (for example `kiro/hooks/`) |
-| `claude/` | Files that only Claude Code knows: subagents in `claude/agents/` |
+| `claude/` | Files that only Claude Code knows: subagents in `claude/agents/`, hook scripts in `claude/hooks/`, hooks and deny rules in `claude/settings/<name>.json` |
 
 The `skills/`, `instructions/`, `mcp/` and harness folders (`kiro/`, `claude/`) are inside `base/` or `teams/<team>/`; `teams/` is at the root. Read the files: this is
 what your team will run.

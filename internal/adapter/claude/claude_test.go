@@ -143,7 +143,7 @@ func TestNative(t *testing.T) {
 		if !errors.As(err, &ee) || ee.Code != exit.Usage {
 			t.Fatalf("%s: err = %v", name, err)
 		}
-		want := "team:web: claude/" + name + ": only files below agents/ are copied for Claude Code; move it there or remove it"
+		want := "team:web: claude/" + name + ": only files below agents/, hooks/ and settings/<name>.json are used for Claude Code; move it there or remove it"
 		if err.Error() != want {
 			t.Errorf("%s: message = %q", name, err)
 		}
@@ -183,6 +183,114 @@ func TestProjectScope(t *testing.T) {
 	for _, en := range p.Entries {
 		if en.Path != proj+"/.mcp.json" {
 			t.Errorf("entry %s: path %q", en.Name, en.Path)
+		}
+	}
+}
+
+func settingsItem(name, body string) content.Item {
+	return content.Item{Kind: content.Native, Name: name, Harness: "claude", Layer: "base", Origin: "claude/" + name,
+		Files: []content.File{{Path: name, Data: []byte(body)}}}
+}
+
+const guardSettings = `{
+  "permissions": {"deny": ["Read(./.env)", "Read(~/.ssh/**)"]},
+  "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+    {"type": "command", "command": "$HOME/.claude/hooks/guard.sh", "timeout": 5, "onFailure": "block"}]}]}
+}`
+
+func TestSettings(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		env  adapter.Env
+		file string
+	}{
+		{"machine", env(nil), "/h/.claude/settings.json"},
+		{"config dir", env(map[string]string{"CLAUDE_CONFIG_DIR": "/x/c"}), "/x/c/settings.json"},
+		{"project", adapter.Env{Home: "/h", Project: "/p", Getenv: func(string) string { return "" }}, "/p/.claude/settings.json"},
+	} {
+		p := render(t, c.env, settingsItem("settings/guard.json", guardSettings))
+		if len(p.Files) != 0 || len(p.Notes) != 0 || len(p.Entries) != 3 {
+			t.Fatalf("%s: plan = %+v", c.name, p)
+		}
+		var deny, hooks []adapter.Entry
+		for _, e := range p.Entries {
+			if e.Path != c.file || !e.List || e.Origin != "base: claude/settings/guard.json" {
+				t.Errorf("%s: entry %+v", c.name, e)
+			}
+			switch e.Key {
+			case "permissions.deny":
+				deny = append(deny, e)
+			case "hooks.PreToolUse":
+				hooks = append(hooks, e)
+			default:
+				t.Errorf("%s: key %q", c.name, e.Key)
+			}
+		}
+		if len(deny) != 2 || deny[0].Name != "Read(./.env)" || deny[1].Name != "Read(~/.ssh/**)" || len(deny[0].Value) != 0 {
+			t.Errorf("%s: deny %+v", c.name, deny)
+		}
+		if len(hooks) != 1 || !strings.Contains(string(hooks[0].Value), `"matcher": "Bash"`) {
+			t.Errorf("%s: hooks %+v", c.name, hooks)
+		}
+	}
+}
+
+func TestSettingsHooksAreCopiedWithTheirMode(t *testing.T) {
+	it := native("claude", "hooks/guard.sh")
+	it.Files[0].Exec = true
+	p := render(t, env(nil), it)
+	if len(p.Files) != 1 || p.Files[0].Path != "/h/.claude/hooks/guard.sh" || !p.Files[0].Exec {
+		t.Errorf("plan = %+v", p)
+	}
+}
+
+func TestSettingsFailOpenNote(t *testing.T) {
+	open := `{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "g.sh"}]}],
+	  "PostToolUse": [{"hooks": [{"type": "command", "command": "fmt.sh"}]}]}}`
+	p := render(t, env(nil), settingsItem("settings/g.json", open))
+	if len(p.Notes) != 1 || !strings.Contains(p.Notes[0], "PreToolUse") || !strings.Contains(p.Notes[0], "onFailure") {
+		t.Errorf("notes = %q", p.Notes)
+	}
+	// Block set, a prompt hook (no onFailure), and an event that is not a gate: no note.
+	for _, ok := range []string{
+		`{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "g", "onFailure": "block"}]}]}}`,
+		`{"hooks": {"PreToolUse": [{"hooks": [{"type": "prompt", "prompt": "p"}]}]}}`,
+		`{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "g"}]}]}}`,
+	} {
+		if p := render(t, env(nil), settingsItem("settings/g.json", ok)); len(p.Notes) != 0 {
+			t.Errorf("%s: notes = %q", ok, p.Notes)
+		}
+	}
+}
+
+func TestSettingsRefused(t *testing.T) {
+	for body, want := range map[string]string{
+		`[]`:                                                   "must be a JSON object",
+		`{"model": "opus"}`:                                    "model is not installed",
+		`{"permissions": {"allow": ["x"]}}`:                    "permissions.allow is not installed",
+		`{"permissions": {"deny": [1]}}`:                       "permissions.deny must be an array of strings",
+		`{"permissions": {"deny": [""]}}`:                      "empty rule",
+		`{"hooks": {"Pre.Tool": []}}`:                          "not an event name",
+		`{"hooks": {"Stop": [{"hooks": []}]}}`:                 `non-empty "hooks" array`,
+		`{"hooks": {"Stop": ["x"]}}`:                           "must be a JSON object",
+		`{"hooks": {"Stop": [{"hooks": [{"command": "x"}]}]}}`: `needs a "type"`,
+		`{`: "must be a JSON object",
+	} {
+		_, err := New().Render([]content.Item{settingsItem("settings/g.json", body)}, env(nil))
+		var ee *exit.Error
+		if !errors.As(err, &ee) || ee.Code != exit.Usage || !strings.Contains(err.Error(), want) || !strings.HasPrefix(err.Error(), "base: claude/settings/g.json: ") {
+			t.Errorf("%s: err = %v, want %q", body, err, want)
+		}
+	}
+}
+
+func TestIsSettings(t *testing.T) {
+	for name, want := range map[string]bool{
+		"settings/a.json": true, "settings/a-b.json": true, "settings/a.md": false, "settings/.json": false,
+		"settings/sub/a.json": false, "settings.json": false, "agents/settings/a.json": false, "settings": false,
+	} {
+		if got := isSettings(name); got != want {
+			t.Errorf("isSettings(%q) = %v", name, got)
 		}
 	}
 }
