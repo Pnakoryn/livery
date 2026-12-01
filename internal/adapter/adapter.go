@@ -28,16 +28,18 @@ type File struct {
 }
 
 // Entry is one named value under a key of a JSON file the harness also writes, or, with List,
-// one string element of an array in it.
+// one element of an array in it: a string, or a JSON object.
 //
 // Key is a path of object keys joined by ".": "mcpServers" is a top-level key, "mcp.servers"
 // the key "servers" inside the object under "mcp". A JSON key that itself contains "." cannot
 // be addressed.
 type Entry struct {
 	Path, Key, Name string
-	// Value is the entry's JSON; unused when List is set.
+	// Value is the entry's JSON. With List it is empty for a string element (Name is the string)
+	// and the element itself for an object element (Name is then ignored: livery names the
+	// element by its canonical JSON, so key order and layout do not matter).
 	Value json.RawMessage
-	// List is true when Key is the path of an array of strings and Name is an element of it.
+	// List is true when Key is the path of an array and the entry is an element of it.
 	List   bool
 	Origin string
 }
@@ -96,4 +98,16 @@ type Skipped struct {
 // Importer is implemented by adapters that can read their harness folder back. It only reads.
 type Importer interface {
 	Import(env Env) (found []Found, skipped []Skipped, err error)
+}
+
+// Owned is one element or entry livery installed, as the lock records it: Path is absolute.
+type Owned struct{ Path, Key, Name string }
+
+// Diagnostic is one line of `livery doctor` from an Inspector: Level is "finding" or "info".
+type Diagnostic struct{ Level, Name, Message, Fix string }
+
+// Inspector is implemented by adapters that can check, for doctor, what they installed in the
+// harness's shared files against the rest of the harness's setup. It only reads.
+type Inspector interface {
+	Inspect(env Env, owned []Owned) []Diagnostic
 }

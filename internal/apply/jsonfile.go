@@ -10,6 +10,7 @@ import (
 
 	"github.com/Pnakoryn/livery/internal/content"
 	"github.com/Pnakoryn/livery/internal/exit"
+	"github.com/Pnakoryn/livery/internal/lock"
 )
 
 // member is one key and its value, exactly as read.
@@ -260,14 +261,15 @@ func (d *Doc) Remove(key, name string) error {
 	return nil
 }
 
-// list returns the elements of the array of strings at key, raw and decoded; found is false
-// when key is missing. Any other value is a Finding naming key.
+// list returns the elements of the array at key, raw and as the names that identify them: the
+// decoded text of a string, the canonical JSON of an object. found is false when key is missing.
+// Any other value, or an element that is neither a string nor an object, is a Finding naming key.
 func (d *Doc) list(key string) (raw []json.RawMessage, items []string, found bool, err error) {
 	v, found, err := d.at(key)
 	if err != nil || !found {
 		return nil, nil, found, err
 	}
-	notList := exit.Findingf("%s: %q is not a JSON array of strings; fix the file, then run livery again", d.path, key)
+	notList := exit.Findingf("%s: %q is not a JSON array of strings or objects; fix the file, then run livery again", d.path, key)
 	if t := bytes.TrimSpace(v); len(t) == 0 || t[0] != '[' {
 		return nil, nil, true, notList
 	}
@@ -276,10 +278,19 @@ func (d *Doc) list(key string) (raw []json.RawMessage, items []string, found boo
 	}
 	items = make([]string, len(raw))
 	for i, r := range raw {
-		if t := bytes.TrimSpace(r); len(t) == 0 || t[0] != '"' {
-			return nil, nil, true, notList
-		}
-		if err := json.Unmarshal(r, &items[i]); err != nil {
+		t := bytes.TrimSpace(r)
+		switch {
+		case len(t) > 0 && t[0] == '"':
+			if err := json.Unmarshal(r, &items[i]); err != nil {
+				return nil, nil, true, notList
+			}
+		case len(t) > 0 && t[0] == '{':
+			c, err := lock.Canonical(r)
+			if err != nil {
+				return nil, nil, true, notList
+			}
+			items[i] = string(c)
+		default:
 			return nil, nil, true, notList
 		}
 	}
@@ -312,19 +323,26 @@ func (d *Doc) Items(key string) ([]string, error) {
 	return items, nil
 }
 
-// AddItem appends s to the array of strings at key when it is not in it, creating the array
+// AddItem appends the string s to the array at key when it is not in it, creating the array
 // and the objects on the way.
 func (d *Doc) AddItem(key, s string) error {
+	return d.AddElem(key, s, []byte(content.JSONString(s)))
+}
+
+// AddElem appends elem, the JSON of the element named name (the string itself, or the canonical
+// JSON of an object), to the array at key when no element has that name, creating the array and
+// the objects on the way. Other elements stay as they are.
+func (d *Doc) AddElem(key, name string, elem json.RawMessage) error {
 	raw, items, _, err := d.list(key)
 	if err != nil {
 		return err
 	}
 	for _, it := range items {
-		if it == s {
+		if it == name {
 			return nil
 		}
 	}
-	raw = append(raw, []byte(content.JSONString(s)))
+	raw = append(raw, elem)
 	return d.putAt(key, compactList(raw))
 }
 

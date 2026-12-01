@@ -371,7 +371,11 @@ func mutateDoc(d *Doc, actions []Action) (empty bool, err error) {
 		switch {
 		case a.Op == SetEntry && a.List:
 			set = true
-			err = d.AddItem(a.Key, a.Name)
+			if len(a.New) > 0 {
+				err = d.AddElem(a.Key, a.Name, a.New)
+			} else {
+				err = d.AddItem(a.Key, a.Name)
+			}
 		case a.Op == SetEntry:
 			set = true
 			err = d.Set(a.Key, a.Name, a.New)

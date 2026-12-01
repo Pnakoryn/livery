@@ -21,6 +21,8 @@ base/
   mcp/<name>.json            # one MCP server per file
   kiro/                      # files only Kiro understands
   claude/agents/             # Claude Code subagents, copied as they are
+  claude/hooks/              # scripts for Claude Code hooks, copied as they are
+  claude/settings/<name>.json  # Claude Code hooks and deny rules, merged into settings.json
 teams/<team>/                # same shape as base/
 ```
 
@@ -61,10 +63,50 @@ to no item: it is not installed, but `check` reports it the same way.
   ```
 - `kiro/` holds native Kiro files in `steering/`, `agents/`, `hooks/` and `workflows/`; they are
   copied to the same place below the Kiro folder. Other paths there are refused.
-- `claude/` holds Claude Code subagents in `agents/` (one Markdown file with frontmatter each,
-  subfolders allowed); they are copied byte for byte to `agents/` below the Claude Code folder,
-  and livery does not check their frontmatter. Other paths there are refused. Native files for
+- `claude/` holds three things for Claude Code; other paths there are refused. Native files for
   opencode are not supported yet.
+  - `agents/`: subagents, one Markdown file with frontmatter each, subfolders allowed. They are
+    copied byte for byte to `agents/` below the Claude Code folder, and livery does not check
+    their frontmatter.
+  - `hooks/`: scripts a hook runs, copied byte for byte (and executable when the file is) to
+    `hooks/` below the Claude Code folder.
+  - `settings/<name>.json`: permission rules and hooks, merged into `settings.json` (in the
+    Claude Code folder, or `.claude/settings.json` in a project). One file per concern
+    (`guard.json`, `deny-secrets.json`) so that layers combine by file name. Only two keys are
+    accepted; livery owns exactly the elements it adds and leaves everything else in
+    `settings.json` as it is.
+
+    ```json
+    {
+      "permissions": {"deny": ["Read(./.env)", "Read(~/.ssh/**)"]},
+      "hooks": {
+        "PreToolUse": [
+          {"matcher": "Bash", "hooks": [
+            {"type": "command", "command": "$HOME/.claude/hooks/guard.sh", "timeout": 5, "onFailure": "block"}
+          ]}
+        ]
+      }
+    }
+    ```
+
+    Every string of `permissions.deny` is one element, and every matcher group of an event is one
+    element of that event's array. Elements are told apart by their content (for a group, the
+    JSON with sorted keys), not by position or layout. A developer's own rules and groups stay;
+    an element that is already there is adopted; `uninstall` removes only what livery added.
+    An element has no value a developer could "edit": a group changed by hand is a different
+    group, so the next `update` adds the team's again beside it. To change a team's hook, change
+    it in the shared repository, or replace the file by the same name in the personal layer.
+
+    A hook that guards something (a `PreToolUse` or `PermissionRequest` command or http hook)
+    should set `"onFailure": "block"`: otherwise a hook that crashes, cannot start or times out
+    lets the tool call go ahead. That needs Claude Code 2.1.295 or later. `livery check`, `setup`
+    and `update` print a `note` for such a hook without it.
+
+    `livery doctor` checks the hooks livery installed: a `finding` when the script a hook runs
+    does not exist (the first word of its command, or the argument after `bash`, `node` and the
+    like, with `$HOME`, `~`, `$CLAUDE_PROJECT_DIR` and `$CLAUDE_CONFIG_DIR` expanded; a command
+    it cannot resolve is not checked), and an `info` when a hook of the developer's own runs the
+    same script, which then runs twice.
 - Teams: `teams/<team>/` has the same shape as `base/`. Developers choose them with `--team`; see
   [developers.md](developers.md#teams) for how layers combine and what a clash is.
 

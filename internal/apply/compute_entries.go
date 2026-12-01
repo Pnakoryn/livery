@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/Pnakoryn/livery/internal/adapter"
@@ -23,11 +24,28 @@ type entryID struct {
 // listValue is the JSON of a list element, the Old and New of its actions.
 func listValue(s string) []byte { return []byte(content.JSONString(s)) }
 
+// elemValue is the JSON of the list element named name: the name itself for an object (named by
+// its canonical JSON), the JSON string for a string.
+func elemValue(name string) []byte {
+	if strings.HasPrefix(name, "{") && json.Valid([]byte(name)) {
+		return []byte(name)
+	}
+	return listValue(name)
+}
+
 func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Result) ([]Action, error) {
 	wanted := map[entryID]adapter.Entry{}
 	var order []entryID
 	for _, p := range plans {
 		for _, e := range p.Entries {
+			if e.List && len(e.Value) > 0 {
+				// An object element is named by its canonical JSON.
+				c, err := lock.Canonical(e.Value)
+				if err != nil {
+					return nil, exit.Usagef("%s: an element of %q from %s is not valid JSON (%v); fix it in the shared repository%s", filepath.Clean(e.Path), e.Key, e.Origin, err, personalHint(scope.Project))
+				}
+				e.Name = string(c)
+			}
 			id := entryID{filepath.Clean(e.Path), e.Key, e.Name, e.List}
 			if prev, ok := wanted[id]; ok {
 				if id.list {
@@ -103,7 +121,7 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 			if err != nil || !ok {
 				return nil, false, false, err
 			}
-			return listValue(id.name), true, false, nil
+			return elemValue(id.name), true, false, nil
 		}
 		entries, err := d.Entries(id.key)
 		if err != nil {
@@ -252,6 +270,9 @@ func computeItem(id entryID, e adapter.Entry, owned map[entryID]string,
 	onDisk func(entryID) (json.RawMessage, bool, bool, error), record func(entryID, string),
 ) (Action, error) {
 	a := Action{Path: id.path, Key: id.key, Name: id.name, List: true, New: listValue(id.name), Origin: e.Origin}
+	if len(e.Value) > 0 {
+		a.New = []byte(id.name) // an object element: its canonical JSON
+	}
 	disk, present, blocked, err := onDisk(id)
 	if err != nil {
 		return Action{}, err

@@ -15,7 +15,11 @@ import (
 )
 
 // nativeDirs are the folders below claude/ in a layer that are copied as they are.
-var nativeDirs = []string{"agents"}
+var nativeDirs = []string{"agents", "hooks"}
+
+// settingsDir is the folder below claude/ whose files are not copied: each settings/<name>.json
+// holds permission rules and hooks that are merged into settings.json (see settings.go).
+const settingsDir = "settings"
 
 type claude struct{}
 
@@ -103,8 +107,21 @@ func (c claude) Render(items []content.Item, env adapter.Env) (adapter.Plan, err
 			if it.Harness != "claude" {
 				continue
 			}
+			if isSettings(it.Name) {
+				var data []byte
+				if len(it.Files) > 0 {
+					data = it.Files[0].Data
+				}
+				entries, notes, err := settingsEntries(filepath.Join(root, "settings.json"), data, origin)
+				if err != nil {
+					return adapter.Plan{}, exit.Usagef("%s: claude/%s: %v; fix the file", it.Layer, it.Name, err)
+				}
+				plan.Entries = append(plan.Entries, entries...)
+				plan.Notes = append(plan.Notes, notes...)
+				continue
+			}
 			if !allowedNative(it.Name) {
-				return adapter.Plan{}, exit.Usagef("%s: claude/%s: only files below %s are copied for Claude Code; move it there or remove it",
+				return adapter.Plan{}, exit.Usagef("%s: claude/%s: only files below %s and settings/<name>.json are used for Claude Code; move it there or remove it",
 					it.Layer, it.Name, strings.Join(nativeDirs, "/, ")+"/")
 			}
 			var data []byte

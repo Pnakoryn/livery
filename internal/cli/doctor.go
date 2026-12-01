@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"github.com/Pnakoryn/livery/internal/adapter"
@@ -49,6 +50,7 @@ func doctor(args []string, stdout io.Writer, env adapter.Env) error {
 	if !ok {
 		return d.finish()
 	}
+	d.checkHooks(cfg, p)
 	d.checkEdited(p)
 	d.checkKeptYours(p)
 	d.checkMissing(p)
@@ -270,5 +272,29 @@ func (d *doctorRun) checkUpdate(p engine.Prepared) {
 		d.line("info", "update", "changes pending", fix)
 	default:
 		d.line("ok", "update", "up to date", "")
+	}
+}
+
+// checkHooks asks each configured harness that can inspect its install (see adapter.Inspector)
+// about what livery installed into its shared files.
+func (d *doctorRun) checkHooks(cfg config.Config, _ engine.Prepared) {
+	if d.lockBad || !d.hasLock {
+		return
+	}
+	scope := lock.ScopeOf(d.env)
+	var owned []adapter.Owned
+	for _, m := range d.old.Merged {
+		for name := range m.Entries {
+			owned = append(owned, adapter.Owned{Path: scope.Load(m.Path), Key: m.Key, Name: name})
+		}
+	}
+	for _, a := range engine.Adapters() {
+		in, ok := a.(adapter.Inspector)
+		if !ok || !slices.Contains(cfg.Harnesses, a.Name()) {
+			continue
+		}
+		for _, dg := range in.Inspect(d.env, owned) {
+			d.line(dg.Level, dg.Name, dg.Message, dg.Fix)
+		}
 	}
 }

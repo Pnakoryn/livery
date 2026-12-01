@@ -309,6 +309,7 @@ func sameWalk(t *testing.T, what string, before, after map[string]string) {
 //	J6  channels: a pinned release, then next (an untagged commit) and stable.
 //	J7  uninstall leaves the home as it was, except the config and the source cache.
 //	J8  the user's keys and servers in ~/.claude.json survive setup, update and uninstall.
+//	J9  Claude Code hooks and deny rules merge into ~/.claude/settings.json beside the user's own.
 //
 // ExecBitOnly: a release that only drops a script's exec bit changes the file mode.
 func TestJourneys(t *testing.T) {
@@ -665,6 +666,86 @@ func TestJourneys(t *testing.T) {
 		j.expect(0, "uninstall")
 		if got := readFile(t, j.path(".claude.json")); got != orig {
 			t.Errorf("uninstall: ~/.claude.json is not the original:\n%s", got)
+		}
+	})
+
+	t.Run("J9 hooks and deny rules merge into settings.json beside the user's own", func(t *testing.T) {
+		j := newJourney(t)
+		const mine = `{
+  "model": "opus",
+  "permissions": {
+    "allow": [
+      "Bash(git status)"
+    ],
+    "deny": [
+      "Read(./secrets/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mine.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
+`
+		writeFile(t, j.path(".claude/settings.json"), mine)
+		commit(t, j.src, "v0.1.1", func() {
+			writeFile(t, filepath.Join(j.src, "base/claude/settings/guard.json"), `{
+  "permissions": {"deny": ["Read(./.env)"]},
+  "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+    {"type": "command", "command": "$HOME/.claude/hooks/guard.sh", "timeout": 5, "onFailure": "block"}]}]}
+}
+`)
+			writeFile(t, filepath.Join(j.src, "base/claude/hooks/guard.sh"), "#!/bin/sh\nexit 0\n")
+			if err := os.Chmod(filepath.Join(j.src, "base/claude/hooks/guard.sh"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		})
+		out, _ := j.expect(0, "setup", "--source", j.src, "--harness", "claude")
+		j.has(out, "write   ~/.claude/hooks/guard.sh", "set     ~/.claude/settings.json permissions.deny[Read(./.env)]",
+			"set     ~/.claude/settings.json hooks.PreToolUse[")
+		if fi, err := os.Stat(j.path(".claude/hooks/guard.sh")); err != nil || fi.Mode().Perm()&0o100 == 0 {
+			t.Errorf("guard.sh is not executable: %v, %v", fi, err)
+		}
+		got := readFile(t, j.path(".claude/settings.json"))
+		for _, want := range []string{`"model": "opus"`, `"Bash(git status)"`, `"Read(./secrets/**)"`, `"Read(./.env)"`,
+			"mine.sh", "guard.sh", `"onFailure": "block"`} {
+			if !strings.Contains(got, want) {
+				t.Errorf("settings.json lacks %s:\n%s", want, got)
+			}
+		}
+		j.expect(0, "doctor")
+
+		// doctor names a hook whose script is gone; update writes the script again.
+		if err := os.Remove(j.path(".claude/hooks/guard.sh")); err != nil {
+			t.Fatal(err)
+		}
+		out, _ = j.expect(1, "doctor")
+		j.has(out, "finding  hook PreToolUse: ~/.claude/hooks/guard.sh does not exist, and settings.json runs it")
+		out, _ = j.expect(0, "update")
+		j.has(out, "write   ~/.claude/hooks/guard.sh")
+		out, _ = j.expect(0, "doctor")
+		if strings.Contains(out, "runs twice") {
+			t.Errorf("doctor reports a duplicate that is not there:\n%s", out)
+		}
+		out, _ = j.expect(0, "update")
+		j.has(out, "up to date")
+
+		j.expect(0, "uninstall")
+		if got := readFile(t, j.path(".claude/settings.json")); strings.Contains(got, "guard.sh") || strings.Contains(got, "Read(./.env)") ||
+			!strings.Contains(got, "mine.sh") || !strings.Contains(got, `"Read(./secrets/**)"`) {
+			t.Errorf("uninstall left livery's entries or lost the user's:\n%s", got)
+		}
+		if exists(j.path(".claude/hooks/guard.sh")) {
+			t.Error("uninstall left guard.sh")
 		}
 	})
 }

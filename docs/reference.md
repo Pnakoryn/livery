@@ -69,7 +69,7 @@ On the machine:
 | Skills | `~/.kiro/skills/<name>/` | `~/.claude/skills/<name>/` | `~/.config/opencode/skills/<name>/` |
 | Instructions | `~/.kiro/steering/<name>.md` | `~/.claude/rules/<name>.md` | `~/.config/opencode/livery/instructions/<name>.md`, plus one element of `instructions` in the opencode config (`opencode.json`, or `opencode.jsonc` when that file exists) that points at that folder |
 | MCP servers | `mcpServers` in `~/.kiro/settings/mcp.json` | `mcpServers` in `~/.claude.json` | `mcp.servers` in `~/.config/opencode/opencode.json`, or in `opencode.jsonc` there when that file exists |
-| Harness-only files | `kiro/<dir>/<path>` to `~/.kiro/<dir>/<path>` (`<dir>`: `steering`, `agents`, `hooks`, `workflows`) | Claude Code subagents: `claude/agents/<path>` to `~/.claude/agents/<path>` | not supported |
+| Harness-only files | `kiro/<dir>/<path>` to `~/.kiro/<dir>/<path>` (`<dir>`: `steering`, `agents`, `hooks`, `workflows`) | Claude Code subagents and hook scripts: `claude/agents/<path>` and `claude/hooks/<path>` to `~/.claude/<dir>/<path>`; `claude/settings/<name>.json` merged into `permissions.deny` and `hooks.<Event>` of `~/.claude/settings.json` | not supported |
 | Moves the folder | `KIRO_HOME` | `CLAUDE_CONFIG_DIR` | `XDG_CONFIG_HOME` |
 
 In a project (`<project>` is the project root):
@@ -79,7 +79,7 @@ In a project (`<project>` is the project root):
 | Skills | `<project>/.kiro/skills/<name>/` | `<project>/.claude/skills/<name>/` | `<project>/.opencode/skills/<name>/` |
 | Instructions | `<project>/.kiro/steering/<name>.md` | `<project>/.claude/rules/<name>.md` | `<project>/.opencode/livery/instructions/<name>.md`, plus the element `.opencode/livery/instructions/*.md` in `instructions` |
 | MCP servers | `mcpServers` in `<project>/.kiro/settings/mcp.json` | `mcpServers` in `<project>/.mcp.json` | `mcp.servers` in the project's opencode config |
-| Harness-only files | `kiro/<dir>/<path>` to `<project>/.kiro/<dir>/<path>` | Claude Code subagents: `claude/agents/<path>` to `<project>/.claude/agents/<path>` | not supported |
+| Harness-only files | `kiro/<dir>/<path>` to `<project>/.kiro/<dir>/<path>` | Claude Code subagents and hook scripts: `claude/agents/<path>` and `claude/hooks/<path>` to `<project>/.claude/<dir>/<path>`; `claude/settings/<name>.json` merged into `<project>/.claude/settings.json` | not supported |
 
 In a project `KIRO_HOME`, `CLAUDE_CONFIG_DIR` and `XDG_CONFIG_HOME` are ignored. The opencode
 config is the first that exists of `<project>/opencode.jsonc`, `<project>/opencode.json`,
