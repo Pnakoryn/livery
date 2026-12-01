@@ -100,8 +100,8 @@ the adapter package; the core must not know them. Add tests for the adapter and 
 ## Pull requests
 
 - One logical change per pull request.
-- `make check` passes; CI runs the same steps (`make check` on Linux, `make test` and `make e2e`
-  on macOS) and must be green. `govulncheck` runs as its own job and does not block a pull request.
+- `make check` passes; CI runs the same steps on Linux (the macOS build is vetted, not tested) and
+  must be green. `govulncheck` runs as its own job and does not block a pull request.
 - A change of behaviour comes with a test and the line in the docs that describes it.
 - `main` takes changes only through pull requests; they are squash merged.
 

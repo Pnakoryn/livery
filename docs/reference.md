@@ -128,7 +128,8 @@ Limits of the opencode adapter:
 - No `try` command to run a harness against another release.
 - No `diff` command; `--plan` shows the diff.
 - No `--force`.
-- macOS binaries are built but not yet verified on a Mac.
+- No tests on macOS: the macOS binaries are built and CI vets the macOS build (it compiles), but
+  neither the tests nor the binaries have been run on a Mac.
 - No Windows binary, and so no project scope on Windows. Use WSL. A Kiro IDE that runs on Windows
   itself reads the Windows-side folder, which livery inside WSL does not write. This is not
   verified on a Windows machine.

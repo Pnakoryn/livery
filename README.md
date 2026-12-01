@@ -26,10 +26,10 @@ Starting a shared repository from a setup that already works? See
 
 ## Install
 
-Linux and macOS. The tests run on macOS in CI, but a downloaded macOS binary has not been tried
-on a Mac by hand yet. If macOS refuses to start a downloaded binary, download it with `curl`
-instead of the browser, or remove the quarantine flag with
-`xattr -d com.apple.quarantine ~/.local/bin/livery`.
+Linux is what livery is tested on, in CI. macOS binaries are built, and CI checks that the code
+compiles for macOS, but neither the tests nor the binary have been run on a Mac, so treat macOS as
+untested. If macOS refuses to start a downloaded binary, download it with `curl` instead of the
+browser, or remove the quarantine flag with `xattr -d com.apple.quarantine ~/.local/bin/livery`.
 
 **Download a release.** Every release on
 [github.com/Pnakoryn/livery/releases](https://github.com/Pnakoryn/livery/releases) has

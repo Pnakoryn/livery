@@ -42,8 +42,9 @@ harness; one adapter per harness (Kiro, Claude Code and opencode today) says whe
 - Project scope (`--project`): an install never writes outside the project root, also not through
   a link; lock paths are relative to the project root; there is no personal layer; the harness
   environment variables (`KIRO_HOME`, `CLAUDE_CONFIG_DIR`, ...) are ignored.
-- Linux and macOS. Paths come from the home directory and `XDG_*` with `~/.config`, `~/.cache`
-  fallbacks on both; never `os.UserConfigDir` (it differs on macOS).
+- Linux is tested; macOS is built and vetted (it compiles) but its tests do not run in CI. Paths
+  come from the home directory and `XDG_*` with `~/.config`, `~/.cache` fallbacks on both; never
+  `os.UserConfigDir` (it differs on macOS).
 - No telemetry, no network except git fetches of the configured source.
 
 ## Code conventions
