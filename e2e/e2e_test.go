@@ -298,6 +298,27 @@ func sameWalk(t *testing.T, what string, before, after map[string]string) {
 	}
 }
 
+func TestSetupWithModifiedLegacyExport(t *testing.T) {
+	j := newJourney(t)
+	ref := git(t, j.src, "rev-parse", "v0.1.0^{commit}")
+	args := []string{"setup", "--source", j.src, "--channel", "v0.1.0", "--expect-commit", ref}
+	j.expect(0, append(args, "--plan")...)
+
+	const skill = "base/skills/review/SKILL.md"
+	legacy := j.path(filepath.Join(".cache/livery/tree", ref))
+	writeFile(t, filepath.Join(legacy, "livery.json"), readFile(t, filepath.Join(j.src, "livery.json")))
+	writeFile(t, filepath.Join(legacy, skill), "---\nname: review\ndescription: Review changes\n---\nModified cache content.\n")
+
+	plan, _ := j.expect(0, append(args, "--plan")...)
+	apply, _ := j.expect(0, args...)
+	for _, output := range []string{plan, apply} {
+		j.has(output, "write   ~/.kiro/skills/review/SKILL.md", "write   ~/.kiro/skills/review/scripts/check.sh")
+	}
+	if got, want := readFile(t, j.path(".kiro/skills/review/SKILL.md")), readFile(t, filepath.Join(j.src, skill)); got != want {
+		t.Fatalf("installed SKILL.md = %q, want %q", got, want)
+	}
+}
+
 // TestJourneys holds the machine-scope journeys, each in a fresh home with .kiro/ and .claude/:
 //
 //	J1  first install on a fresh machine: setup --plan writes nothing, setup installs the

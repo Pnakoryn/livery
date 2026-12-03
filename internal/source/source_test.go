@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 
@@ -175,13 +176,11 @@ func TestExport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, err := Export(cache, r)
+	dir, cleanup, err := Export(cache, r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dir != filepath.Join(cache, "tree", r.Commit) {
-		t.Fatalf("dir %s", dir)
-	}
+	defer cleanup()
 	b, err := os.ReadFile(filepath.Join(dir, "base/a.txt"))
 	if err != nil || string(b) != "two" {
 		t.Fatalf("a.txt: %q %v", b, err)
@@ -196,15 +195,69 @@ func TestExport(t *testing.T) {
 	if err != nil || fi.Mode().Perm() != 0o755 {
 		t.Fatalf("bin: %v %v", fi, err)
 	}
-
-	marker := filepath.Join(dir, "marker")
-	write(t, dir, "marker", "m", 0o644)
-	dir2, err := Export(cache, r)
-	if err != nil || dir2 != dir {
-		t.Fatalf("second export: %s %v", dir2, err)
+	cleanup()
+	if _, err := os.Lstat(filepath.Dir(dir)); !os.IsNotExist(err) {
+		t.Fatalf("export directory still present after cleanup: %v", err)
 	}
-	if _, err := os.Stat(marker); err != nil {
-		t.Fatal("marker gone: tree was rewritten")
+}
+
+func TestExportFromWarmCache(t *testing.T) {
+	repo := newRepo(t)
+	cache := t.TempDir()
+	r, err := Resolve(cache, repo, "v0.2.0", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(cache, "tree", r.Commit)
+	write(t, legacy, "base/a.txt", "modified", 0o755)
+	write(t, legacy, "base/extra.txt", "extra", 0o644)
+	if err := os.Symlink(repo, filepath.Join(legacy, "base/link")); err != nil {
+		t.Fatal(err)
+	}
+	// The old tree is also missing base/bin/run.sh. The cached Git commit is sufficient offline.
+	if err := os.RemoveAll(repo); err != nil {
+		t.Fatal(err)
+	}
+	r, err = Cached(cache, r.Source, r.Channel, r.Tag, r.Commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var directories sync.Map
+	for i := range 4 {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			dir, cleanup, err := Export(cache, r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cleanup()
+			if _, reused := directories.LoadOrStore(dir, true); reused {
+				t.Fatalf("concurrent exports shared %s", dir)
+			}
+			for name, want := range map[string]struct {
+				data string
+				mode os.FileMode
+			}{
+				"base/a.txt":      {"two", 0o644},
+				"base/bin/run.sh": {"#!/bin/sh\n", 0o755},
+			} {
+				p := filepath.Join(dir, name)
+				data, err := os.ReadFile(p)
+				if err != nil || string(data) != want.data {
+					t.Fatalf("%s: %q, %v", name, data, err)
+				}
+				fi, err := os.Stat(p)
+				if err != nil || fi.Mode().Perm() != want.mode {
+					t.Fatalf("%s: %v, %v", name, fi, err)
+				}
+			}
+			for _, name := range []string{"base/extra.txt", "base/link"} {
+				if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+					t.Fatalf("unexpected %s: %v", name, err)
+				}
+			}
+		})
 	}
 }
 
@@ -222,16 +275,13 @@ func TestExportRejectsSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = Export(cache, r)
+	_, _, err = Export(cache, r)
 	if ee := wantCode(t, err, exit.Usage); !strings.Contains(ee.Message, "thelink") {
 		t.Fatalf("message: %s", ee.Message)
 	}
-	if _, err := os.Stat(filepath.Join(cache, "tree", r.Commit)); !os.IsNotExist(err) {
-		t.Fatalf("tree exists: %v", err)
-	}
-	ents, _ := os.ReadDir(filepath.Join(cache, "tree"))
-	if len(ents) != 0 {
-		t.Fatalf("leftover: %v", ents)
+	exports, err := filepath.Glob(filepath.Join(cache, "export-*"))
+	if err != nil || len(exports) != 0 {
+		t.Fatalf("leftover exports: %v, %v", exports, err)
 	}
 }
 
@@ -287,10 +337,11 @@ func TestExportDirModesIgnoreUmask(t *testing.T) {
 	}
 	old := syscall.Umask(0o077)
 	defer syscall.Umask(old)
-	dir, err := Export(cache, r)
+	dir, cleanup, err := Export(cache, r)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer cleanup()
 	for _, d := range []string{dir, filepath.Join(dir, "base/bin")} {
 		fi, err := os.Stat(d)
 		if err != nil || fi.Mode().Perm() != 0o755 {
@@ -473,10 +524,11 @@ func TestExportIgnoresFilesOutsideLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, err := Export(cache, r)
+	dir, cleanup, err := Export(cache, r)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer cleanup()
 	for _, n := range []string{"CLAUDE.md", "docs"} {
 		if _, err := os.Lstat(filepath.Join(dir, n)); !os.IsNotExist(err) {
 			t.Errorf("%s exported: %v", n, err)
@@ -499,7 +551,7 @@ func TestExportRejectsSymlinkInBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = Export(cache, r)
+	_, _, err = Export(cache, r)
 	if ee := wantCode(t, err, exit.Usage); !strings.Contains(ee.Message, "l.md") {
 		t.Errorf("message %q does not name the link", ee.Message)
 	}
