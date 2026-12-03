@@ -23,7 +23,7 @@ type CheckLine struct {
 	Status, Check, Detail, Fix string
 }
 
-// Check validates the working tree of a shared repository in dir: manifest, layers, rendering
+// Check validates the materialized files of a shared repository in dir: manifest, layers, rendering
 // for every adapter and a scan for secrets. A failing check does not stop the later ones, except
 // a missing livery.json (the folder is no shared repository): that is the only line returned.
 // It reads only; it uses no config, lock, cache or git.

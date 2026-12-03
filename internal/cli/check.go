@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -9,13 +10,21 @@ import (
 	"github.com/Pnakoryn/livery/internal/adapter"
 	"github.com/Pnakoryn/livery/internal/engine"
 	"github.com/Pnakoryn/livery/internal/exit"
+	"github.com/Pnakoryn/livery/internal/source"
 )
 
-// check implements `livery check [DIR]`: validate a shared repository's working tree and scan
-// it for secrets. It reads only and exits 1 when a line is a finding.
+// check validates a shared repository working tree or a Git export and scans it for secrets.
 func check(args []string, stdout io.Writer, env adapter.Env) error {
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	var ref string
+	fs.Func("ref", "`ref` validate the export of a Git commit, branch or tag in DIR", func(value string) error {
+		if value == "" {
+			return fmt.Errorf("--ref needs a commit or ref")
+		}
+		ref = value
+		return nil
+	})
 	if err := fs.Parse(args); err != nil {
 		return flagError("check", fs, err)
 	}
@@ -31,6 +40,26 @@ func check(args []string, stdout io.Writer, env adapter.Env) error {
 		return exit.Usagef("check: %s is not a folder; pass the repository folder: livery check DIR", dir)
 	}
 	r := &report{w: stdout}
+	if ref != "" {
+		scratch, err := os.MkdirTemp("", "livery-check-")
+		if err != nil {
+			return exit.Environmentf("check --ref: cannot create temporary directory: %v; check TMPDIR, then run livery check --ref REF DIR", err)
+		}
+		defer func() { _ = os.RemoveAll(scratch) }()
+		commit, tree, err := source.ExportRef(dir, ref, scratch)
+		if commit != "" {
+			r.line("info", "commit", commit+" (livery "+version()+")", "")
+		}
+		if err != nil {
+			var e *exit.Error
+			if errors.As(err, &e) && e.Code == exit.Usage && commit != "" {
+				r.line("finding", "export", e.Message, "commit the fix, then run livery check --ref HEAD DIR")
+				return r.finish()
+			}
+			return err
+		}
+		dir = tree
+	}
 	for _, l := range engine.Check(env, dir) {
 		r.line(l.Status, l.Check, l.Detail, l.Fix)
 	}
