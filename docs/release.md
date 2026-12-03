@@ -18,6 +18,7 @@ with `make dist` (`livery-X.Y.Z-linux-amd64`, `-linux-arm64`, `-darwin-amd64`, `
 `SHA256SUMS`; the version in the names comes from the tag), creates a build provenance
 attestation for each file and creates the release at
 `https://github.com/Pnakoryn/livery/releases` with the files attached.
+The release links to the [upgrade notes](upgrade.md) from the tagged revision.
 
 ## Check the result
 

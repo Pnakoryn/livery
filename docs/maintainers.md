@@ -242,6 +242,14 @@ and `$Format:…$` placeholders remain literal. Keep unpublished files outside t
 layout and commit any values that need to appear in an installed file. Run `livery check .`
 separately to scan the entire working tree, including unpublished and ignored files.
 
+When your CI switches to a Livery binary that reads raw Git objects, replace any
+step that validates a `git archive` of the bundle with
+`livery check --ref "$CANDIDATE_COMMIT" .` from the bundle repository after fetching
+the full candidate commit. An archive can hide tracked files and expand placeholders,
+so its contents can differ from what Livery installs. Use the same pinned Livery
+binary for the check and the install exercise below. See the [upgrade notes](upgrade.md)
+for how to preview changes to an existing pinned install.
+
 ## Release candidate CI
 
 Run this Bash step in the **bundle repository**, after fetching the candidate commit and
@@ -251,10 +259,10 @@ to the intended new release tag and `PREVIOUS_TAG` to the last published release
 release leave `PREVIOUS_TAG` unset. Set `BUNDLE_SMOKE` to the absolute path of your bundle's
 live harness test script. Archive `bundle-validation.log` with the job results.
 
-The step stages the release tag in a disposable mirror, so you can test the actual tag before
-publishing it. Keep the staged tag in place for both the check and setup, since Git substitutions
-can use tag or branch names. Publish the release tag only after the step passes, using the
-recorded commit ID.
+The check reads the candidate commit's tracked Git objects directly. The step stages the
+release tag in a disposable mirror so setup can select it with `--channel` and verify that
+it resolves to the same commit with `--expect-commit`. Publish the release tag only after
+the step passes, using the recorded commit ID.
 
 ```bash
 set -euo pipefail
@@ -271,12 +279,12 @@ git -C "$bundle" -c tag.gpgSign=false tag "$CANDIDATE_TAG" "$candidate"
 
 "$livery" version | tee "$log"
 printf 'candidate %s %s\n' "$CANDIDATE_TAG" "$candidate" | tee -a "$log"
-# Give the check and both installs the same isolated Git attribute configuration.
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1
+# Isolate Git configuration for the check and installs.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 (
   export HOME="$scratch/check-home" XDG_CONFIG_HOME="$scratch/check-home/.config"
   mkdir -p "$HOME"
-  "$livery" check --ref "refs/tags/$CANDIDATE_TAG" "$bundle"
+  "$livery" check --ref "$candidate" "$bundle"
 ) | tee -a "$log"
 
 for scope in machine project; do (
