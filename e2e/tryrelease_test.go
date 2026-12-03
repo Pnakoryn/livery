@@ -112,6 +112,38 @@ func TestFirstInstallWithExpectedCommit(t *testing.T) {
 	j.expect(0, "setup", "--channel", "stable")
 }
 
+func TestCheckRefThenCommitBoundSetup(t *testing.T) {
+	for _, tt := range []struct {
+		format string
+		length int
+	}{
+		{"sha1", 40},
+		{"sha256", 64},
+	} {
+		t.Run(tt.format, func(t *testing.T) {
+			j := newJourney(t)
+			src := j.src
+			if tt.format == "sha256" {
+				src = newSourceWithFormat(t, tt.format)
+			}
+			const tag = "v0.1.0"
+			first := git(t, src, "rev-parse", tag+"^{commit}")
+			if len(first) != tt.length {
+				t.Fatalf("want a %d-character commit ID, got %q", tt.length, first)
+			}
+			git(t, src, "tag", "-fa", tag, first, "-m", "annotated release")
+
+			out, _ := j.expect(0, "check", "--ref", tag, src)
+			j.has(out, first+" (livery ")
+			j.expect(0, "setup", "--source", src, "--channel", tag, "--expect-commit", first, "--harness", "claude")
+			j.has(readFile(t, j.path(".config/livery/lock.json")), first)
+			if !exists(j.path(".claude/skills/review/SKILL.md")) {
+				t.Fatal("validated skill was not installed")
+			}
+		})
+	}
+}
+
 func TestMovedTagWithEquivalentSourcePath(t *testing.T) {
 	j := newJourney(t)
 	first := git(t, j.src, "rev-parse", "v0.1.0^{commit}")

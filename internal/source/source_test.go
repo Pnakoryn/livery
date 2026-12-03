@@ -153,6 +153,25 @@ func TestResolveNoReleaseTag(t *testing.T) {
 	}
 }
 
+func TestResolveSHA256WithOldSHA1Cache(t *testing.T) {
+	gitEnv(t)
+	src := t.TempDir()
+	git(t, src, "init", "-q", "-b", "main", "--object-format=sha256")
+	write(t, src, "base/a.txt", "one", 0o644)
+	commit(t, src, "first")
+	git(t, src, "tag", "v1.0.0")
+
+	cache := t.TempDir()
+	repo := filepath.Join(cache, "src", cacheName(src))
+	git(t, cache, "init", "--bare", "-q", "--object-format=sha1", repo)
+
+	_, err := Resolve(cache, src, "stable", "livery setup")
+	ee := wantCode(t, err, exit.Environment)
+	if !strings.Contains(ee.Message, "remove the cache directory "+repo) || !strings.Contains(ee.Message, "then run livery setup") {
+		t.Fatalf("message: %s", ee.Message)
+	}
+}
+
 func TestResolveSeesNewTag(t *testing.T) {
 	repo := newRepo(t)
 	cache := t.TempDir()
