@@ -23,7 +23,7 @@ func TestAdoptionLifecycle(t *testing.T) {
 		settings          = `{"permissions":{"deny":["Read(./.env)"]},"hooks":{"PreToolUse":[` + hook + `]}}`
 		initialSettings   = `{"permissions":{"deny":["Read(./.env)","Read(./private)"],"allow":["Read(./docs)"]},"hooks":{"PreToolUse":[` + hook + `,` + personalHook + `]},"theme":"dark"}`
 		remainingSettings = `{"permissions":{"deny":["Read(./private)"],"allow":["Read(./docs)"]},"hooks":{"PreToolUse":[` + personalHook + `]},"theme":"dark"}`
-		initialState      = `{"mcpServers":{"github":{"type":"stdio","command":"gh-mcp"},"mine":{"command":"local"}},"other":true}`
+		initialState      = `{"mcpServers":{"github":{"type":"stdio","command":"gh-mcp","disabled":true},"mine":{"command":"local"}},"other":true}`
 		remainingState    = `{"mcpServers":{"mine":{"command":"local"}},"other":true}`
 	)
 	for _, cmd := range []string{"setup", "update"} {
@@ -81,6 +81,13 @@ func TestAdoptionLifecycle(t *testing.T) {
 						if !strings.Contains(out, prefix+target) {
 							t.Errorf("missing %s%s in:\n%s", prefix, target, out)
 						}
+					}
+					entry := prefix + "~/.claude.json mcpServers.github"
+					if len(args) == 1 {
+						entry += " (matches; eligible for --adopt)"
+					}
+					if !strings.Contains(out, entry+" (after adoption, uninstall can remove the whole entry, including your extra keys)") {
+						t.Errorf("missing extra-key warning on %s in:\n%s", entry, out)
 					}
 					if !strings.Contains(out, "uninstall can remove adopted files and settings") {
 						t.Errorf("missing uninstall explanation in:\n%s", out)

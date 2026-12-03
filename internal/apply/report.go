@@ -64,6 +64,9 @@ func Report(w io.Writer, r Result, applying bool) {
 		default:
 			continue
 		}
+		if a.extraEntryKeys {
+			line += " (after adoption, uninstall can remove the whole entry, including your extra keys)"
+		}
 		_, _ = fmt.Fprintln(w, line)
 		n++
 	}

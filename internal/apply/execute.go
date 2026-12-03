@@ -73,7 +73,7 @@ func Execute(r Result) (lock.Lock, error) {
 		if beforeMutation != nil {
 			beforeMutation(a)
 		}
-		check := func() error { return sameFile(a, r.linkRoots(), r.bound(), r.UpdateCmd()) }
+		check := func() error { return sameFile(a, r) }
 		var err error
 		switch a.Op {
 		case Write:
@@ -207,26 +207,27 @@ func changedWhileRunning(next string, names ...string) error {
 
 // sameFile reads the target of a Write or Remove again, as Compute does (no link is followed),
 // and returns the changedWhileRunning Finding when it is no longer a.Old.
-func sameFile(a Action, roots []string, home, next string) error {
-	same, err := sameFileTarget(a, roots, home)
+func sameFile(a Action, r Result) error {
+	same, err := sameFileTarget(a, r)
 	if err != nil {
 		return err
 	}
 	if !same {
-		return changedWhileRunning(next, Target(a.Path, a))
+		return changedWhileRunning(r.UpdateCmd(), Target(a.Path, a))
 	}
 	return nil
 }
 
-// sameFileTarget reports whether the target of a Write or Remove is still a.Old: absent when
-// a.Old is nil, else the same bytes.
-func sameFileTarget(a Action, roots []string, home string) (bool, error) {
-	disk, present, blocked, _, err := readFile(a.Path, roots, home)
+// sameFileTarget checks the original file content and, for adoption, its executable bit.
+func sameFileTarget(a Action, r Result) (bool, error) {
+	disk, present, blocked, mode, err := readFile(a.Path, r.linkRoots(), r.bound())
 	switch {
 	case err != nil:
 		return false, err
 	case blocked:
 		return false, nil
+	case a.Op == Adopt:
+		return present && bytes.Equal(disk, a.Old) && isExecutable(mode, r.Project != "") == a.Exec, nil
 	case a.Old == nil:
 		return !present, nil
 	default:
@@ -234,25 +235,25 @@ func sameFileTarget(a Action, roots []string, home string) (bool, error) {
 	}
 }
 
-// changedTargets reads the target of every Write, Remove, SetEntry and UnsetEntry again, with
-// the rules Compute uses (no link is followed), and names those that are no longer a.Old.
+// changedTargets rechecks every target whose content or ownership changes,
+// with the same link checks as Compute.
 func changedTargets(r Result) ([]string, error) {
 	var names []string
 	docs := map[string]*Doc{} // nil: the shared file cannot be read as Compute read it
 	for _, a := range r.Actions {
 		var same bool
-		switch a.Op {
-		case Write, Remove:
+		switch {
+		case a.Op == Write || a.Op == Remove || (a.Op == Adopt && a.Key == ""):
 			if a.afterRemove {
 				// Blocked until this run's removals: checked right before its own write.
 				continue
 			}
 			var err error
-			same, err = sameFileTarget(a, r.linkRoots(), r.bound())
+			same, err = sameFileTarget(a, r)
 			if err != nil {
 				return nil, err
 			}
-		case SetEntry, UnsetEntry:
+		case a.Op == SetEntry || a.Op == UnsetEntry || a.Op == Adopt:
 			d, ok := docs[a.Path]
 			if !ok {
 				d = readDoc(a.Path, r.linkRoots(), r.bound())

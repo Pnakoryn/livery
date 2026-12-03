@@ -46,6 +46,8 @@ type Action struct {
 	// Missing is set on a Write or SetEntry for something the old lock records but the disk
 	// no longer has.
 	Missing bool
+	// extraEntryKeys marks an adoption candidate whose entry has user-owned keys.
+	extraEntryKeys bool
 	// afterRemove is set on a Write whose path is blocked by owned files this run removes (a
 	// file that becomes a folder, or the reverse): Execute runs it after the removals and checks
 	// its target only right before its own write.

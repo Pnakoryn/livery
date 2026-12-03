@@ -49,6 +49,13 @@ func wantedFiles(plans []adapter.Plan, personal bool) (map[string]adapter.File, 
 // Git records the owner executable bit in project checkouts.
 const projectExecBit = 0o100
 
+func isExecutable(mode fs.FileMode, project bool) bool {
+	if project {
+		return mode&projectExecBit != 0
+	}
+	return mode&0o111 != 0
+}
+
 func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Result) ([]Action, error) {
 	wanted, order, err := wantedFiles(plans, scope.Project == "")
 	if err != nil {
@@ -83,11 +90,7 @@ func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Re
 			st.MatchesWanted = diskSum == newSum
 			st.MatchesRecorded = isOwned && diskSum == oldSum
 		}
-		executeMask := fs.FileMode(0o111)
-		if scope.Project != "" {
-			executeMask = projectExecBit
-		}
-		modeOnly := st.MatchesWanted && (mode&executeMask != 0) != f.Exec
+		modeOnly := st.MatchesWanted && isExecutable(mode, scope.Project != "") != f.Exec
 		if modeOnly && !isOwned {
 			// Same bytes, other executable bit, not livery's: it is not the wanted file, and
 			// livery does not change a file it does not own.

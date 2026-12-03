@@ -179,7 +179,8 @@ command brought into the cache. Without that release in the cache (cache deleted
   (`command`, `args`, `env`, `url`, `headers`, and the harness's own forms of them). Keys the
   harness or you add to it, for example `disabled`, `autoApprove` or `timeout` in Kiro, are kept
   by every update and are not an edit. Changing one of livery's keys is an edit, as for a file.
-  When the server leaves the release, the whole entry is removed, added keys included.
+  When uninstall removes an entry or the server leaves the release, the whole entry is
+  removed, added keys included. The adoption preview flags matching entries with extra keys.
 - livery reads every file again right before it writes it. A program that writes the same file in
   the same instant can still lose its change, so for a shared file such as `~/.claude.json` run
   `livery update` again if a harness setting seems to be missing.

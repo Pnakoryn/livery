@@ -161,6 +161,7 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 		d := decide(true, st, res.adopt)
 		a.Op, _ = d.op(SetEntry, UnsetEntry)
 		a.Sum = newSum
+		a.extraEntryKeys = len(extra) > 0 && (a.Op == Adopt || a.Op == EligibleToAdopt)
 		if a.Op == SetEntry && len(extra) > 0 {
 			a.New = withExtra(e.Value, extra)
 		}
