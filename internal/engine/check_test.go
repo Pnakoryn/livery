@@ -64,6 +64,30 @@ func TestCheckNeutralNativeCollision(t *testing.T) {
 	}
 }
 
+func TestCheckTeamCombinationRender(t *testing.T) {
+	t.Parallel()
+	dir := writeTree(t, map[string]string{
+		"livery.json":                      `{"schema":1,"team_combinations":[["api","web"],["api","mobile"],["api","missing"]]}`,
+		"teams/api/instructions/style.md":  "API style\n",
+		"teams/web/kiro/steering/style.md": "Web style\n",
+		"teams/mobile/instructions/app.md": "App style\n",
+	})
+	got := findings(t, dir)
+	for _, want := range []string{
+		"render kiro: with team combination api, web:",
+		"team:api: instructions/style.md",
+		"team:web: kiro/steering/style.md",
+		`references unavailable team "missing"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+	if strings.Count(got, "\n") != 1 {
+		t.Errorf("expected two findings, got %q", got)
+	}
+}
+
 func TestCheckCompatibility(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

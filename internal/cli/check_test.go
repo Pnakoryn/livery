@@ -62,6 +62,60 @@ func TestCheckClean(t *testing.T) {
 	}
 }
 
+func TestCheckDeclaredTeamOverlap(t *testing.T) {
+	t.Parallel()
+	dir := enginetest.Source(t, map[string]string{
+		"livery.json":                     `{"schema":1}`,
+		"teams/api/instructions/style.md": "API style\n",
+		"teams/web/instructions/style.md": "Web style\n",
+	}, "v0.1.0")
+	manifest := filepath.Join(dir, "livery.json")
+	const api = "team:api: instructions/style.md"
+	const web = "team:web: instructions/style.md"
+	if code, out := runCheck(t, dir); code != 0 || !hasAll(out, "info     team overlap:", api, web, "base and 2 teams render") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	env := enginetest.Env(t)
+	withKiro(t, env)
+	code, out, errs := runSetup(t, env, "", false, "--source", dir, "--harness", "kiro", "--team", "api", "--team", "web")
+	if code != 1 || !hasAll(errs, api, web, "same item in two teams") {
+		t.Fatalf("exit %d: %s%s", code, out, errs)
+	}
+	if err := os.WriteFile(manifest, []byte(`{"schema":1,"team_combinations":[["api","web"]]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := runCheck(t, dir); code != 1 || !hasAll(out, "finding  combine: with team combination api, web: "+api+" and "+web) {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+}
+
+func TestCheckTeamCombinationSettings(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	const webSettings = "teams/web/claude/settings/web.json"
+	const apiRule = `{"permissions":{"deny":["Read(.env)"]}}`
+	writeFiles(t, dir, map[string]string{
+		"livery.json":                        `{"schema":1,"supported_harnesses":["claude"],"team_combinations":[["api","web"]]}`,
+		"teams/api/claude/settings/api.json": apiRule,
+		webSettings:                          `{"permissions":{"deny":["Read(.env.local)"]}}`,
+	})
+	if code, out := runCheck(t, dir); code != 0 ||
+		!strings.Contains(out, "ok       render claude: base and 2 teams render (declared combinations rendered: 1)") ||
+		strings.Contains(out, "render kiro") || strings.Contains(out, "render opencode") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(webSettings)), []byte(apiRule), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := runCheck(t, dir); code != 1 || !hasAll(out,
+		"finding  render claude: with team combination api, web:",
+		`element "Read(.env)" of "permissions.deny" wanted twice`,
+		"team:api: claude/settings/api.json", "team:web: claude/settings/web.json",
+	) {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+}
+
 func TestCheckSecretAndAllow(t *testing.T) {
 	t.Parallel()
 	dir := checkCopy(t)

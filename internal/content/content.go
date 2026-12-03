@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -58,6 +59,7 @@ type Manifest struct {
 	MinLivery          string
 	SupportedScopes    []string
 	SupportedHarnesses []string
+	TeamCombinations   [][]string
 }
 
 // MCPNameRule is the rule for the name of an MCP server, as shown in messages.
@@ -377,6 +379,8 @@ func ReadManifest(fsys fs.FS) (Manifest, error) {
 			target = &m.SupportedScopes
 		case "supported_harnesses":
 			target = &m.SupportedHarnesses
+		case "team_combinations":
+			target = &m.TeamCombinations
 		default:
 			return Manifest{}, exit.Usagef("livery.json: unknown key %q; fix the file, then run livery check DIR", key)
 		}
@@ -393,5 +397,33 @@ func ReadManifest(fsys fs.FS) (Manifest, error) {
 	if _, present := raw["min_livery"]; present && m.MinLivery == "" {
 		return Manifest{}, exit.Usagef("livery.json: min_livery is empty; fix the file, then run livery check DIR")
 	}
+	if err := validateTeamCombinations(m.TeamCombinations); err != nil {
+		return Manifest{}, err
+	}
 	return m, nil
+}
+
+func validateTeamCombinations(combinations [][]string) error {
+	seen := map[string]bool{}
+	for i, names := range combinations {
+		if len(names) < 2 {
+			return exit.Usagef("livery.json: team_combinations entry %d needs at least two teams; fix it and run livery check", i+1)
+		}
+		sorted := slices.Clone(names)
+		slices.Sort(sorted)
+		for j, name := range sorted {
+			if !ValidName(name) {
+				return exit.Usagef("livery.json: team_combinations entry %d has invalid team name %q; fix it and run livery check", i+1, name)
+			}
+			if j > 0 && name == sorted[j-1] {
+				return exit.Usagef("livery.json: team_combinations entry %d repeats %q; remove the duplicate and run livery check", i+1, name)
+			}
+		}
+		key := strings.Join(sorted, ",")
+		if seen[key] {
+			return exit.Usagef("livery.json: team_combinations entry %d repeats the combination %s; remove the duplicate and run livery check", i+1, key)
+		}
+		seen[key] = true
+	}
+	return nil
 }

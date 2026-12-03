@@ -108,6 +108,13 @@ func TestReadManifest(t *testing.T) {
 		want string
 	}{
 		{"ok", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":1}`)}}, 0, ""},
+		{"empty combinations", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":1,"team_combinations":[]}`)}}, 0, ""},
+		{"null combinations", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":1,"team_combinations":null}`)}}, exit.Usage, "team_combinations"},
+		{"flat combinations", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":1,"team_combinations":["api","web"]}`)}}, exit.Usage, "team_combinations"},
+		{"single team", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":1,"team_combinations":[["api"]]}`)}}, exit.Usage, "at least two"},
+		{"invalid team", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":1,"team_combinations":[["api","../web"]]}`)}}, exit.Usage, "invalid team name"},
+		{"repeated team", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":1,"team_combinations":[["api","api"]]}`)}}, exit.Usage, `repeats "api"`},
+		{"repeated combination", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":1,"team_combinations":[["api","web"],["web","api"]]}`)}}, exit.Usage, "repeats the combination"},
 		{"newer", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":2}`)}}, exit.Environment, "newer livery"},
 		{"unknown key", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":1,"minimum_livery":"0.1.0"}`)}}, exit.Usage, "minimum_livery"},
 		{"duplicate compatibility key", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":1,"min_livery":"2.0.0","min_\u006civery":"1.0.0"}`)}}, exit.Usage, `duplicate key "min_livery"`},

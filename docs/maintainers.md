@@ -34,7 +34,8 @@ scanned`. The fix is to remove it (and list `.DS_Store` in the shared repository
 or to add the `secrets-allow` line the finding prints. A `.DS_Store` directly in `base/` belongs
 to no item: it is not installed, but `check` reports it the same way.
 
-- `livery.json` declares schema 1 and can include [compatibility metadata](#bundle-compatibility).
+- `livery.json` declares schema 1 and can include [compatibility metadata](#bundle-compatibility)
+  and [supported team combinations](#supported-team-combinations).
 - Names follow two rules. An MCP server (`mcp/<name>.json`) matches
   `^[A-Za-z0-9][A-Za-z0-9._-]*$` (`awslabs.core-mcp-server`, `My_Server`); the name is the JSON key
   in every harness, unchanged. Everything else (skills, instructions, teams) matches
@@ -202,6 +203,29 @@ ok       secrets: 13 files scanned
   binary file that is not a secret (an image, say) is accepted by listing it in `secrets-allow` as
   above; the fingerprint is derived from its path. `livery import` applies the same rule and names
   the line to add. There is no size limit: large text files are scanned in full.
+
+### Supported team combinations
+
+List the teams you support installing together in the optional `team_combinations` field of
+`livery.json`.
+
+```json
+{
+  "schema": 1,
+  "team_combinations": [["api", "web"], ["api", "mobile", "ops"]]
+}
+```
+
+Each entry must contain at least two distinct team names from `teams/`. List each combination
+once, in any team order. `livery check` and `livery check --ref` combine the base with each declared
+set and render it for every supported harness. A merge or render conflict is a finding that names
+the owners.
+Teams that define the same item also produce an informational overlap line, so mutually exclusive
+teams can pass validation. Setup and update still accept explicit team selections and apply their
+usual conflict rules.
+
+Older Livery versions reject the new manifest key. Upgrade the binaries used by developers and CI
+before publishing a bundle with this field.
 
 ## Check a Git ref
 

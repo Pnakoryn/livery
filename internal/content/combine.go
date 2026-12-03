@@ -26,7 +26,7 @@ func identityOf(it Item) identity {
 
 // level collects the items of one level by identity. An identity held twice is a clash unless
 // personal defines it too: then personal wins and both are recorded as overrides.
-func level(groups [][]Item, personal map[identity]Item, what, hint string) (items []Item, extra []Override, clashes []string) {
+func level(groups [][]Item, personal map[identity]Item) (items []Item, extra []Override, clashes []string) {
 	by := map[identity][]Item{}
 	var order []identity
 	for _, g := range groups {
@@ -55,9 +55,16 @@ func level(groups [][]Item, personal map[identity]Item, what, hint string) (item
 			parts[i] = it.Layer + ": " + it.Origin
 		}
 		sort.Strings(parts)
-		clashes = append(clashes, strings.Join(parts, " and ")+": the same item in two "+what+"; ask the owners to remove it from one"+hint)
+		clashes = append(clashes, strings.Join(parts, " and "))
 	}
+	sort.Strings(clashes)
 	return items, extra, clashes
+}
+
+// TeamOverlaps reports the owners and paths of items with the same identity in multiple teams.
+func TeamOverlaps(teams [][]Item) []string {
+	_, _, overlaps := level(teams, nil)
+	return overlaps
 }
 
 // Combine merges the layers: base (level 1), the teams in config order (level 2), then
@@ -75,9 +82,11 @@ func Combine(base []Item, teams [][]Item, personal []Item, hasPersonal bool) (it
 	for _, it := range personal {
 		pers[identityOf(it)] = it
 	}
-	team, extraT, clashT := level(teams, pers, "teams", hint)
+	team, extraT, clashT := level(teams, pers)
 	if len(clashT) > 0 {
-		sort.Strings(clashT)
+		for i, owners := range clashT {
+			clashT[i] = owners + ": the same item in two teams; ask the owners to remove it from one" + hint
+		}
 		return nil, nil, exit.Findingf("%s", strings.Join(clashT, "\n"))
 	}
 
