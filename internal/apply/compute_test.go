@@ -338,7 +338,7 @@ func TestComputeOrder(t *testing.T) {
 	home := t.TempDir()
 	j := filepath.Join(home, "a.json")
 	res, err := compute(t, []adapter.Plan{{
-		Files: []adapter.File{{Path: filepath.Join(home, "z")}, {Path: j}},
+		Files: []adapter.File{{Path: filepath.Join(home, "z")}, {Path: filepath.Join(home, "b")}},
 		Entries: []adapter.Entry{
 			{Path: j, Key: "b", Name: "x", Value: json.RawMessage(`1`)},
 			{Path: j, Key: "a", Name: "y", Value: json.RawMessage(`1`)},
@@ -588,6 +588,49 @@ func TestProjectExecutableOwnership(t *testing.T) {
 			}
 			if mode(t, path).Perm() != 0o644 {
 				t.Fatal("expected helper to remain on disk without the executable bit")
+			}
+		})
+	}
+}
+
+func TestSharedSettingsDestinationCollisions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, file, entry, reason string
+		bothSettings              bool
+	}{
+		{name: "same path", file: "settings.json", entry: "./settings.json", reason: "as shared settings"},
+		{name: "file above settings", file: "settings", entry: "settings/sub/shared.json", reason: "as a directory"},
+		{name: "settings above file", file: "settings.json/sub/file", entry: "settings.json", reason: "as a directory"},
+		{name: "settings above settings", file: "settings.json", entry: "settings.json/other.json", reason: "as a directory", bothSettings: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			first := filepath.Join(home, tc.file)
+			second := home + string(filepath.Separator) + tc.entry
+			const firstOrigin = "base: first"
+			const secondOrigin = "team:web: second"
+			plans := []adapter.Plan{{}, {
+				Entries: []adapter.Entry{{Path: second, Origin: secondOrigin}},
+			}}
+			if tc.bothSettings {
+				plans[0].Entries = []adapter.Entry{{Path: first, Origin: firstOrigin}}
+			} else {
+				plans[0].Files = []adapter.File{{Path: first, Origin: firstOrigin}}
+			}
+			err := CheckDestinations(plans, "")
+			var finding *exit.Error
+			if !errors.As(err, &finding) || finding.Code != exit.Finding {
+				t.Fatalf("check: want finding, got %v", err)
+			}
+			for _, part := range []string{first, filepath.Clean(second), firstOrigin, secondOrigin, tc.reason} {
+				if !strings.Contains(err.Error(), part) {
+					t.Errorf("missing %q in %v", part, err)
+				}
+			}
+			_, planErr := Compute(plans, lock.Lock{}, lock.Lock{}, lock.Scope{Home: home}, "", false)
+			if planErr == nil || planErr.Error() != err.Error() {
+				t.Fatalf("install planner: got %v, want %v", planErr, err)
 			}
 		})
 	}

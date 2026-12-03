@@ -391,3 +391,32 @@ func TestCheckRefScansSubstitutedBytes(t *testing.T) {
 		t.Fatalf("export scan: exit %d: %s", code, out)
 	}
 }
+
+func TestCheckAndStrictSetupRejectFileDirectoryCollision(t *testing.T) {
+	t.Parallel()
+	const api = "team:api: kiro/agents/shared"
+	const web = "team:web: kiro/agents/shared/nested.json"
+	const tag = "v1.0.0"
+	repo := enginetest.Source(t, map[string]string{
+		"livery.json":                              `{"schema":1,"team_combinations":[["api","web"]]}`,
+		"base/mcp/docs.json":                       `{"url":"https://example.com/mcp"}`,
+		"teams/api/kiro/agents/shared":             "{}\n",
+		"teams/web/kiro/agents/shared/nested.json": "{}\n",
+	}, tag)
+	if code, out := runCheck(t, "--ref", tag, repo); code != 1 || !hasAll(out,
+		"finding  render kiro: with team combination api, web:", api, web, "as a directory",
+	) {
+		t.Fatalf("check: exit %d: %s", code, out)
+	}
+
+	env, project := projEnv(t)
+	code, out, errs := runSetup(t, env, "", false, "--project", "--strict", "--source", repo,
+		"--channel", tag, "--harness", "kiro", "--team", "api", "--team", "web")
+	if code != 1 || !hasAll(out+errs, api, web, "as a directory") {
+		t.Fatalf("setup: exit %d: %s%s", code, out, errs)
+	}
+	entries, err := os.ReadDir(project)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("strict setup wrote to the project: %v, %v", entries, err)
+	}
+}

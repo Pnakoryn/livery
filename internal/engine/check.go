@@ -205,14 +205,14 @@ func Check(env adapter.Env, dir, version string) []CheckLine {
 	return append(out, checkSecrets(dir)...)
 }
 
-// renderCheck rejects duplicate rendered files and entries without reading installed files.
+// renderCheck validates rendered destinations and entries without reading installed files.
 func renderCheck(a adapter.Adapter, items []content.Item, env adapter.Env) ([]string, error) {
 	plan, err := a.Render(items, env)
 	if err != nil {
 		return nil, err
 	}
 	plans := []adapter.Plan{plan}
-	if _, _, err := apply.WantedFiles(plans); err != nil {
+	if err := apply.CheckDestinations(plans, env.Project); err != nil {
 		return nil, err
 	}
 	if err := apply.CheckEntryCollisions(plans); err != nil {
