@@ -60,7 +60,7 @@ func check(args []string, stdout io.Writer, env adapter.Env) error {
 		}
 		dir = tree
 	}
-	for _, l := range engine.Check(env, dir) {
+	for _, l := range engine.Check(env, dir, version()) {
 		r.line(l.Status, l.Check, l.Detail, l.Fix)
 	}
 	return r.finish()
