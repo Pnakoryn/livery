@@ -12,10 +12,10 @@ import (
 	"github.com/Pnakoryn/livery/internal/lock"
 )
 
-// WantedFiles returns the plans' files by cleaned path, with the paths in plan order. A path
-// wanted twice is an error. It reads no disk.
-func WantedFiles(plans []adapter.Plan) (map[string]adapter.File, []string, error) {
-	return wantedFiles(plans, true)
+// CheckDestinations validates the rendered file tree without reading installed files.
+func CheckDestinations(plans []adapter.Plan, project string) error {
+	_, _, err := wantedFiles(plans, project)
+	return err
 }
 
 // personalHint is the part of a hint that points to the personal layer; a project has none.
@@ -26,21 +26,50 @@ func personalHint(project string) string {
 	return " or your personal layer"
 }
 
-func wantedFiles(plans []adapter.Plan, personal bool) (map[string]adapter.File, []string, error) {
-	hint := ""
-	if personal {
-		hint = personalHint("")
-	}
+func wantedFiles(plans []adapter.Plan, project string) (map[string]adapter.File, []string, error) {
+	hint := personalHint(project)
 	wanted := map[string]adapter.File{}
 	var order []string
 	for _, p := range plans {
 		for _, f := range p.Files {
 			path := filepath.Clean(f.Path)
 			if prev, ok := wanted[path]; ok {
-				return nil, nil, exit.Findingf("%s: wanted twice, by %s and by %s; remove one of them from the shared repository%s", path, prev.Origin, f.Origin, hint)
+				return nil, nil, exit.Findingf("%s: wanted twice, by %s and by %s; remove one of them from the shared repository%s, then run livery check", path, prev.Origin, f.Origin, hint)
 			}
 			wanted[path] = f
 			order = append(order, path)
+		}
+	}
+
+	// Entries at the same path share a settings file. Each distinct settings path
+	// occupies a file in the same tree as the standalone files.
+	origins := make(map[string]string, len(wanted))
+	for _, path := range order {
+		origins[path] = wanted[path].Origin
+	}
+	var settings []string
+	for _, p := range plans {
+		for _, e := range p.Entries {
+			path := filepath.Clean(e.Path)
+			if f, ok := wanted[path]; ok {
+				return nil, nil, exit.Findingf("%s: wanted as a standalone file by %s and as shared settings by %s; move or remove one in the shared repository%s, then run livery check", path, f.Origin, e.Origin, hint)
+			}
+			if _, ok := origins[path]; !ok {
+				origins[path] = e.Origin
+				settings = append(settings, path)
+			}
+		}
+	}
+	for _, path := range append(order, settings...) {
+		for child := path; ; {
+			parent := filepath.Dir(child)
+			if parent == child {
+				break
+			}
+			if origin, ok := origins[parent]; ok {
+				return nil, nil, exit.Findingf("%s: wanted as a file by %s and as a directory for %s by %s; move or remove one in the shared repository%s, then run livery check", parent, origin, path, origins[path], hint)
+			}
+			child = parent
 		}
 	}
 	return wanted, order, nil
@@ -66,11 +95,7 @@ func (f recordedFile) modeChanged(executable bool) bool {
 	return f.modeKnown && f.executable != executable
 }
 
-func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Result) ([]Action, error) {
-	wanted, order, err := wantedFiles(plans, scope.Project == "")
-	if err != nil {
-		return nil, err
-	}
+func computeFiles(wanted map[string]adapter.File, order []string, old lock.Lock, scope lock.Scope, res *Result) ([]Action, error) {
 	owned := map[string]recordedFile{}
 	for p, sum := range old.Files {
 		executable, known := old.Executable[p]

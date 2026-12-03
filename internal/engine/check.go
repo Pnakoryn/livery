@@ -24,10 +24,10 @@ type CheckLine struct {
 }
 
 // Check validates the materialized files of a shared repository in dir: manifest, layers, rendering
-// for every adapter and a scan for secrets. A failing check does not stop the later ones, except
+// for supported adapters and a scan for secrets. A failing check does not stop the later ones, except
 // a missing livery.json (the folder is no shared repository): that is the only line returned.
 // It reads only; it uses no config, lock, cache or git.
-func Check(env adapter.Env, dir string) []CheckLine {
+func Check(env adapter.Env, dir, version string) []CheckLine {
 	var out []CheckLine
 	add := func(status, check, detail, fix string) {
 		out = append(out, CheckLine{status, check, detail, fix})
@@ -39,7 +39,16 @@ func Check(env adapter.Env, dir string) []CheckLine {
 		return []CheckLine{{"finding", "manifest", dir + " is not a shared repository: livery.json is missing",
 			"pass the folder of a shared repository; to check what is installed on this machine run livery doctor; to start a shared repository run livery import --help"}}
 	}
-	if _, err := content.ReadManifest(fsys); err != nil {
+	manifest, err := content.ReadManifest(fsys)
+	if err == nil {
+		err = validateCompatibility(manifest)
+	}
+	var supportedHarnesses []string
+	if err == nil {
+		supportedHarnesses = manifest.SupportedHarnesses
+		err = checkMinimum(manifest, version, "livery check with the same arguments")
+	}
+	if err != nil {
 		add("finding", "manifest", exit.OneLine(err, "; "), "")
 	} else {
 		add("ok", "manifest", "livery.json", "")
@@ -61,6 +70,7 @@ func Check(env adapter.Env, dir string) []CheckLine {
 		items []content.Item
 	}
 	var teams []team
+	byName := map[string][]content.Item{}
 	if entries, err := os.ReadDir(filepath.Join(dir, "teams")); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			add("finding", "layer teams", exit.OneLine(err, "; "), "fix the permissions of teams/ or remove it")
@@ -97,14 +107,73 @@ func Check(env adapter.Env, dir string) []CheckLine {
 	if baseOK {
 		base = scan(base)
 	}
+	var teamLayers [][]content.Item
 	for i := range teams {
-		teams[i].items = scan(teams[i].items)
+		t := &teams[i]
+		teamLayers = append(teamLayers, t.items)
+		t.items = scan(t.items)
+		byName[t.name] = t.items
+	}
+	for _, owners := range content.TeamOverlaps(teamLayers) {
+		add("info", "team overlap", owners+": these teams define the same item", "")
+	}
+
+	type scenario struct {
+		context string
+		items   []content.Item
+	}
+	var scenarios []scenario
+	merge := func(context string, layers [][]content.Item) bool {
+		items, _, err := content.Combine(base, layers, nil, false)
+		if err != nil {
+			add("finding", "combine", context+": "+exit.OneLine(err, "; "), "fix the bundle and run livery check")
+			return false
+		}
+		scenarios = append(scenarios, scenario{context, items})
+		return true
+	}
+	if baseOK {
+		scenarios = append(scenarios, scenario{items: base})
+	}
+	for _, t := range teams {
+		merge("with team "+t.name, [][]content.Item{t.items})
+	}
+	combinations := 0
+	for _, names := range manifest.TeamCombinations {
+		context := "with team combination " + strings.Join(names, ", ")
+		var layers [][]content.Item
+		for _, name := range names {
+			items, ok := byName[name]
+			if !ok {
+				add("finding", "manifest", fmt.Sprintf("livery.json: team_combinations entry [%s] references unavailable team %q", strings.Join(names, ", "), name),
+					"fix teams/"+name+" or edit livery.json, then run livery check")
+				continue
+			}
+			layers = append(layers, items)
+		}
+		if baseOK && len(layers) == len(names) && merge(context, layers) {
+			combinations++
+		}
 	}
 	for _, a := range Adapters() {
+		if supportedHarnesses != nil && !slices.Contains(supportedHarnesses, a.Name()) {
+			continue
+		}
 		check := "render " + a.Name()
-		var err error
 		var notes []string
-		addNotes := func(ns []string) {
+		renderErrors := map[string]bool{}
+		for _, s := range scenarios {
+			ns, err := renderCheck(a, s.items, env)
+			if err != nil {
+				detail := exit.OneLine(err, "; ")
+				if !renderErrors[detail] {
+					renderErrors[detail] = true
+					if s.context != "" {
+						detail = s.context + ": " + detail
+					}
+					add("finding", check, detail, "fix the bundle and run livery check")
+				}
+			}
 			for _, n := range ns {
 				n = strings.TrimPrefix(n, a.Name()+": ")
 				if !slices.Contains(notes, n) {
@@ -112,32 +181,12 @@ func Check(env adapter.Env, dir string) []CheckLine {
 				}
 			}
 		}
-		if baseOK {
-			var ns []string
-			ns, err = renderCheck(a, base, env)
-			addNotes(ns)
-		}
-		n := 1
-		for _, t := range teams {
-			if err != nil {
-				break
+		if len(renderErrors) == 0 && baseOK {
+			detail := fmt.Sprintf("base and %d teams render", len(teams))
+			if combinations > 0 {
+				detail += fmt.Sprintf(" (declared combinations rendered: %d)", combinations)
 			}
-			var items []content.Item
-			items, _, err = content.Combine(base, [][]content.Item{t.items}, nil, true)
-			if err == nil {
-				var ns []string
-				ns, err = renderCheck(a, items, env)
-				addNotes(ns)
-			}
-			if err != nil {
-				err = fmt.Errorf("with team %s: %w", t.name, err)
-			}
-			n++
-		}
-		if err != nil {
-			add("finding", check, exit.OneLine(err, "; "), "")
-		} else {
-			add("ok", check, fmt.Sprintf("base and %d teams render", len(teams)), "")
+			add("ok", check, detail, "")
 		}
 		for _, n := range notes {
 			add("info", check, n, "")
@@ -156,14 +205,17 @@ func Check(env adapter.Env, dir string) []CheckLine {
 	return append(out, checkSecrets(dir)...)
 }
 
-// renderCheck renders items and rejects destinations wanted twice, as Prepare would; it
-// looks at no installed file.
+// renderCheck validates rendered destinations and entries without reading installed files.
 func renderCheck(a adapter.Adapter, items []content.Item, env adapter.Env) ([]string, error) {
 	plan, err := a.Render(items, env)
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err = apply.WantedFiles([]adapter.Plan{plan}); err != nil {
+	plans := []adapter.Plan{plan}
+	if err := apply.CheckDestinations(plans, env.Project); err != nil {
+		return nil, err
+	}
+	if err := apply.CheckEntryCollisions(plans); err != nil {
 		return nil, err
 	}
 	return plan.Notes, nil

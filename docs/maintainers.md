@@ -34,7 +34,8 @@ scanned`. The fix is to remove it (and list `.DS_Store` in the shared repository
 or to add the `secrets-allow` line the finding prints. A `.DS_Store` directly in `base/` belongs
 to no item: it is not installed, but `check` reports it the same way.
 
-- `livery.json` holds `{"schema": 1}`.
+- `livery.json` declares schema 1 and can include [compatibility metadata](#bundle-compatibility)
+  and [supported team combinations](#supported-team-combinations).
 - Names follow two rules. An MCP server (`mcp/<name>.json`) matches
   `^[A-Za-z0-9][A-Za-z0-9._-]*$` (`awslabs.core-mcp-server`, `My_Server`); the name is the JSON key
   in every harness, unchanged. Everything else (skills, instructions, teams) matches
@@ -111,6 +112,41 @@ to no item: it is not installed, but `check` reports it the same way.
 - Teams: `teams/<team>/` has the same shape as `base/`. Developers choose them with `--team`; see
   [developers.md](developers.md#teams) for how layers combine and what a clash is.
 
+## Bundle compatibility
+
+A manifest can declare a minimum Livery release and restrict its install targets.
+
+```json
+{
+  "schema": 1,
+  "min_livery": "1.2.3",
+  "supported_scopes": ["project"],
+  "supported_harnesses": ["claude", "opencode"]
+}
+```
+
+- `min_livery` is a numeric release version, with an optional leading `v`. Use the first
+  Livery release that both understands the metadata and supports the features your bundle uses.
+  Development builds without an exact release version cannot satisfy a declared minimum.
+- `supported_scopes` lists `machine` (the default install scope) and/or `project` (`--project`).
+- `supported_harnesses` lists harness names accepted by `livery setup --harness`. Every selected
+  harness must be in the list. Setup uses its usual selection rules, so pass `--harness` explicitly
+  if automatic discovery selects an unsupported harness.
+
+Each field is optional. Omit a list to allow all values, or give it at least one distinct entry.
+A manifest with only `{"schema": 1}` continues to work. `livery check` validates the fields and
+checks its own Livery version against the minimum. Setup and update check the version and
+selected targets before changing the install.
+
+Older Livery binaries reject the new keys. Upgrade the team's clients and CI to a release
+that understands them before adding the fields to the default branch (`next`) or publishing
+a new tag (`stable`). During the rollout, users who still need the old binary can stay on a
+compatible bundle tag using `livery setup --channel <previous-tag> --expect-commit <commit>`.
+
+Pilot the bundle with the actual versions of each supported harness and repeat the live smoke
+tests before release. The harness list declares which products the bundle supports. The live
+tests verify that the installed versions load and use the bundle as intended.
+
 ## Releases and channels
 
 A release is a `vX.Y.Z` tag on the shared repository. Configure protected release tags on your Git
@@ -130,8 +166,8 @@ Run the [release candidate checks](#release-candidate-ci) before you publish the
 ## livery check
 
 `livery check [DIR]` (DIR defaults to `.`) tests the working tree before you tag a release. It
-checks `livery.json`, loads the base and every team, renders them for each harness, and scans every
-file for secrets. It reads the working tree, untracked files included, not only what git tracks. It
+checks `livery.json`, loads the base and every team, renders them for each supported harness, and scans
+every file for secrets. It reads the working tree, untracked files included, not only what git tracks. It
 reports every symbolic link and other non-regular file in `livery.json`, `base/` and `teams/`,
 because `livery setup` refuses a shared repository that holds one. It reads only and exits 1 with
 `N finding(s)` when a line says `finding`.
@@ -168,21 +204,43 @@ ok       secrets: 13 files scanned
   above; the fingerprint is derived from its path. `livery import` applies the same rule and names
   the line to add. There is no size limit: large text files are scanned in full.
 
+### Supported team combinations
+
+List the teams you support installing together in the optional `team_combinations` field of
+`livery.json`.
+
+```json
+{
+  "schema": 1,
+  "team_combinations": [["api", "web"], ["api", "mobile", "ops"]]
+}
+```
+
+Each entry must contain at least two distinct team names from `teams/`. List each combination
+once, in any team order. `livery check` and `livery check --ref` combine the base with each declared
+set and render it for every supported harness. A merge or render conflict is a finding that names
+the owners.
+Teams that define the same item also produce an informational overlap line, so mutually exclusive
+teams can pass validation. Setup and update still accept explicit team selections and apply their
+usual conflict rules.
+
+Older Livery versions reject the new manifest key. Upgrade the binaries used by developers and CI
+before publishing a bundle with this field.
+
 ## Check a Git ref
 
 `livery check --ref REF [DIR]` resolves a commit, branch or tag in a local Git repository and
 prints the full commit ID and Livery version. For example, run `livery check --ref HEAD .`
-after committing the changes. The command uses a temporary bare repository and the same
-`git archive` and extraction code as setup. It makes no remote fetches and removes the
-temporary files when it finishes.
+after committing the changes. Check and install read the same Git tree and use the exact
+committed bytes and executable bits for `livery.json`, `base/` and `teams/`. Check also reads
+a root `secrets-allow` file if present. The command uses the local object database and
+removes its temporary files when it finishes.
 
-Git applies `export-ignore` and `export-subst` from the commit's `.gitattributes`.
-Checkout files, unstaged attributes, and the checkout repository's `info/attributes`
-are outside this export. Git's system and user attributes can still apply, so use the same
-Git environment for checking and installing. The check validates and scans the exported `livery.json`, `base/`
-and `teams/`, using an exported root `secrets-allow` file if present. Keep that file in the
-export if it covers an installable file. Run `livery check .` separately to scan the entire
-working tree, including unpublished and ignored files.
+Livery ignores Git export attributes from every source, including committed `.gitattributes`
+and local `info/attributes`. Files marked `export-ignore` in the bundle layout are included,
+and `$Format:…$` placeholders remain literal. Keep unpublished files outside the bundle
+layout and commit any values that need to appear in an installed file. Run `livery check .`
+separately to scan the entire working tree, including unpublished and ignored files.
 
 ## Release candidate CI
 
@@ -270,7 +328,7 @@ for scope in machine project; do (
 ); done
 ```
 
-Set the harness and team flags to the combinations your bundle ships. Repeat the job for each
+Set the scope loop and the harness and team flags to the combinations your bundle ships. Repeat the job for each
 supported combination, including a run without `PREVIOUS_TAG` to exercise a fresh candidate
 install. Extend the preservation assertion to settings your bundle merges, such as a user's
 Claude Code hooks or deny rules. With `PREVIOUS_TAG` set, the second setup upgrades the existing
