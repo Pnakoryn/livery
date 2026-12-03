@@ -1,13 +1,81 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Pnakoryn/livery/internal/engine/enginetest"
+	"github.com/Pnakoryn/livery/internal/lock"
 )
+
+func TestStrictAcceptsOwnedEditMatchingIncomingRelease(t *testing.T) {
+	t.Parallel()
+	const (
+		skill      = ".claude/skills/review/SKILL.md"
+		helper     = ".claude/skills/review/helper.sh"
+		edit       = "skill v2\n"
+		helperText = "#!/bin/sh\necho v2\n"
+	)
+	env, project := projEnv(t)
+	src := enginetest.Source(t, files("skill v1\n"), "v1.0.0")
+	if code, out, errs := runSetup(t, env, "", false, "--project", "--strict", "--source", src, "--harness", "claude"); code != 0 {
+		t.Fatalf("initial setup: exit %d\n%s%s", code, out, errs)
+	}
+	strictWrite(t, project, skill, edit)
+	skillPath := filepath.Join(project, skill)
+	original, err := os.Stat(skillPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errs := runDoctor(t, env, "--project", "--offline"); code != 1 || !strings.Contains(out, skill+": content modified") {
+		t.Fatalf("doctor before setup: exit %d\n%s%s", code, out, errs)
+	}
+	v2 := files(edit)
+	v2["base/skills/review/helper.sh"] = helperText
+	enginetest.Commit(t, src, v2, "v1.1.0")
+
+	args := []string{"--project", "--strict", "--channel", "v1.1.0"}
+	before := strictSnapshot(t, project, skill, ".livery/config.json", ".livery/lock.json")
+	if code, out, errs := runSetup(t, env, "", false, append(args, "--plan")...); code != 0 {
+		t.Fatalf("strict plan: exit %d\n%s%s", code, out, errs)
+	}
+	before.check(t, project)
+	if _, err := os.Lstat(filepath.Join(project, helper)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("strict plan should leave helper absent: %v", err)
+	}
+
+	if code, out, errs := runSetup(t, env, "", false, args...); code != 0 {
+		t.Fatalf("strict apply: exit %d\n%s%s", code, out, errs)
+	}
+	current, err := os.Stat(skillPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(original, current) || strictRead(t, project, skill) != edit {
+		t.Error("strict apply replaced or changed the matching skill")
+	}
+	if got := strictRead(t, project, helper); got != helperText {
+		t.Errorf("helper content = %q, want %q", got, helperText)
+	}
+	l, found, err := lock.ReadIn(filepath.Join(project, ".livery/lock.json"), lock.Scope{Home: env.Home, Project: project})
+	if err != nil || !found {
+		t.Fatalf("read project lock: found %t, %v", found, err)
+	}
+	if l.Tag != "v1.1.0" || l.Channel != "v1.1.0" || l.Partial {
+		t.Errorf("project lock: tag %q, channel %q, partial %t", l.Tag, l.Channel, l.Partial)
+	}
+	for path, content := range map[string]string{skill: edit, helper: helperText} {
+		if got, want := l.Files[path], lock.Sum([]byte(content)); got != want {
+			t.Errorf("lock checksum for %s = %q, want %q", path, got, want)
+		}
+	}
+	if code, out, errs := runDoctor(t, env, "--project", "--offline"); code != 0 {
+		t.Fatalf("doctor after setup: exit %d\n%s%s", code, out, errs)
+	}
+}
 
 func TestStrictCoordinatedInstall(t *testing.T) {
 	t.Parallel()
