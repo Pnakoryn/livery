@@ -27,7 +27,7 @@ func writeTree(t *testing.T, files map[string]string) string {
 func findings(t *testing.T, dir string) string {
 	t.Helper()
 	var out []string
-	for _, l := range Check(enginetest.Env(t), dir) {
+	for _, l := range Check(enginetest.Env(t), dir, "1.0.0") {
 		if l.Status == "finding" {
 			out = append(out, l.Check+": "+l.Detail)
 		}
@@ -61,5 +61,48 @@ func TestCheckNeutralNativeCollision(t *testing.T) {
 	got := findings(t, dir)
 	if !strings.Contains(got, "render kiro") || !strings.Contains(got, "wanted twice") {
 		t.Fatalf("findings = %q", got)
+	}
+}
+
+func TestCheckCompatibility(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		manifest, finding string
+	}{
+		{`{"schema":1,"min_livery":"v1.0.0","supported_scopes":["machine","project"],"supported_harnesses":["kiro"]}`, ""},
+		{`{"schema":1,"min_livery":"1.0.1"}`, "min_livery requires Livery 1.0.1"},
+		{`{"schema":1,"min_livery":"1.2.3-rc.1"}`, "must be a release version"},
+		{`{"schema":1,"min_livery":null}`, "invalid min_livery"},
+		{`{"schema":1,"supported_scopes":"project"}`, "invalid supported_scopes"},
+		{`{"schema":1,"supported_scopes":[]}`, "supported_scopes is empty"},
+		{`{"schema":1,"supported_scopes":["system"]}`, `value "system"`},
+		{`{"schema":1,"supported_scopes":["machine","machine"]}`, `repeated value "machine"`},
+		{`{"schema":1,"supported_harnesses":["unknown"]}`, `value "unknown"`},
+	} {
+		dir := writeTree(t, map[string]string{"livery.json": tc.manifest})
+		got := findings(t, dir)
+		if tc.finding == "" && got != "" || tc.finding != "" && !strings.Contains(got, "manifest: livery.json:") ||
+			!strings.Contains(got, tc.finding) {
+			t.Errorf("%s: findings = %q, want %q", tc.manifest, got, tc.finding)
+		}
+	}
+}
+
+func TestCheckRendersOnlySupportedHarnesses(t *testing.T) {
+	t.Parallel()
+	dir := writeTree(t, map[string]string{
+		"livery.json":                 `{"schema":1,"supported_harnesses":["claude"]}`,
+		"base/instructions/style.md":  "a\n",
+		"base/kiro/steering/style.md": "b\n",
+	})
+	checkedClaude := false
+	for _, line := range Check(enginetest.Env(t), dir, "1.0.0") {
+		if line.Status == "finding" || line.Check == "render kiro" || line.Check == "render opencode" {
+			t.Errorf("unexpected check line: %+v", line)
+		}
+		checkedClaude = checkedClaude || line.Check == "render claude" && line.Status == "ok"
+	}
+	if !checkedClaude {
+		t.Error("check did not render the supported harness")
 	}
 }

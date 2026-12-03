@@ -109,7 +109,8 @@ func TestReadManifest(t *testing.T) {
 	}{
 		{"ok", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":1}`)}}, 0, ""},
 		{"newer", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":2}`)}}, exit.Environment, "newer livery"},
-		{"unknown key", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":1,"min_livery":"0.1.0"}`)}}, exit.Usage, "min_livery"},
+		{"unknown key", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":1,"minimum_livery":"0.1.0"}`)}}, exit.Usage, "minimum_livery"},
+		{"duplicate compatibility key", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":1,"min_livery":"2.0.0","min_\u006civery":"1.0.0"}`)}}, exit.Usage, `duplicate key "min_livery"`},
 		{"not json", fstest.MapFS{"livery.json": {Data: []byte(`x`)}}, exit.Usage, "livery.json"},
 		{"empty object", fstest.MapFS{"livery.json": {Data: []byte(`{}`)}}, exit.Usage, "schema"},
 		{"schema zero", fstest.MapFS{"livery.json": {Data: []byte(`{"schema":0}`)}}, exit.Usage, "schema"},
