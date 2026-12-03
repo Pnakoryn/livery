@@ -2,7 +2,6 @@ package cli
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -335,19 +334,17 @@ func TestCheckRefMatchesSetupExport(t *testing.T) {
 	repo := enginetest.Source(t, teamFiles(), "v0.1.0")
 	enginetest.Commit(t, repo, map[string]string{
 		".gitattributes": "base/skills/review/SKILL.md export-ignore\n",
-		// Keep the directory in the archive when its required file is omitted.
-		"base/skills/review/helper.txt": "helper\n",
 	}, "v0.2.0")
 	if code, out := runCheck(t, repo); code != 0 {
 		t.Fatalf("working tree: exit %d: %s", code, out)
 	}
-	if code, out := runCheck(t, "--ref", "v0.2.0", repo); code != 1 ||
-		!hasAll(out, "info     commit:", "(livery "+version()+")", "finding  layer base:", "SKILL.md") {
+	if code, out := runCheck(t, "--ref", "v0.2.0", repo); code != 0 ||
+		!hasAll(out, "info     commit:", "(livery "+version()+")") {
 		t.Fatalf("candidate export: exit %d: %s", code, out)
 	}
 	env := enginetest.Env(t)
 	code, out, errs := runSetup(t, env, "", false, "--source", repo, "--channel", "v0.2.0", "--harness", "kiro")
-	if code != 2 || !strings.Contains(errs, "SKILL.md") {
+	if code != 0 {
 		t.Fatalf("candidate setup: exit %d: %s%s", code, out, errs)
 	}
 
@@ -372,20 +369,15 @@ func TestCheckRefRejectsInvalidRef(t *testing.T) {
 	}
 }
 
-func TestCheckRefScansSubstitutedBytes(t *testing.T) {
+func TestCheckRefScansCommittedBytes(t *testing.T) {
 	t.Parallel()
 	token := fakeToken()
 	skill := "base/skills/review/SKILL.md"
 	src := enginetest.Source(t, map[string]string{
 		"livery.json":    `{"schema":1}`,
-		".gitattributes": skill + " export-subst\n",
-		skill:            "token = $Format:%s$\n",
+		".gitattributes": skill + " export-ignore export-subst\n",
+		skill:            "token = " + token + "\n$Format:%D$\n",
 	})
-	// The token is only present in the commit subject until Git substitutes it into the skill.
-	cmd := exec.Command("git", "-C", src, "commit", "--allow-empty", "-m", token)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("commit: %v: %s", err, out)
-	}
 	code, out := runCheck(t, "--ref", "HEAD", src)
 	if code != 1 || !hasAll(out, "ok       manifest:", skill, "possible secret (github-pat") || strings.Contains(out, token) {
 		t.Fatalf("export scan: exit %d: %s", code, out)

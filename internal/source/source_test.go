@@ -286,12 +286,12 @@ func TestExportRejectsSymlink(t *testing.T) {
 }
 
 func TestUnsafeName(t *testing.T) {
-	for _, n := range []string{"/etc/passwd", "../x", "a/../b", ""} {
+	for _, n := range []string{"/etc/passwd", "../x", "a/../b", "a/./b", "dir/", ""} {
 		if !unsafeName(n) {
 			t.Errorf("%q should be unsafe", n)
 		}
 	}
-	if unsafeName("a/b.txt") || unsafeName("dir/") {
+	if unsafeName("a/b.txt") {
 		t.Error("safe name flagged")
 	}
 }
