@@ -257,15 +257,16 @@ func computePlan(plans []adapter.Plan, old, meta lock.Lock, scope lock.Scope, co
 	}
 	sort.Strings(res.Roots)
 
-	// A file wanted twice is refused before any entry is looked at.
-	if _, _, err := wantedFiles(plans, scope.Project == ""); err != nil {
+	// Validate the rendered tree before inspecting any destination on disk.
+	wanted, order, err := wantedFiles(plans, scope.Project)
+	if err != nil {
 		return Result{}, err
 	}
 	entries, err := computeEntries(plans, old, scope, &res)
 	if err != nil {
 		return Result{}, err
 	}
-	files, err := computeFiles(plans, old, scope, &res)
+	files, err := computeFiles(wanted, order, old, scope, &res)
 	if err != nil {
 		return Result{}, err
 	}
