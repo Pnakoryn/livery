@@ -1,0 +1,172 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestJourneyProjectOffline(t *testing.T) {
+	j := newJourney(t)
+	commit(t, j.src, "v0.2.0", func() {
+		writeFile(t, filepath.Join(j.src, "base/claude/settings/guard.json"),
+			`{"permissions":{"deny":["Read(./.env)"]}}`)
+	})
+	project := t.TempDir()
+	git(t, project, "init", "-q", "-b", "main")
+	j.cwd = project
+	j.expect(0, "setup", "--project", "--source", j.src, "--harness", "claude", "--harness", "opencode")
+	git(t, project, "add", "-A")
+	git(t, project, "commit", "-q", "-m", "setup")
+
+	if err := os.Rename(j.src, filepath.Join(filepath.Dir(j.src), "unavailable")); err != nil {
+		t.Fatal(err)
+	}
+	clone := filepath.Join(t.TempDir(), "clone")
+	git(t, filepath.Dir(clone), "clone", "-q", project, clone)
+	local := &journey{t: t, cwd: clone, home: t.TempDir(), env: []string{"PATH=" + t.TempDir()}}
+	args := []string{"doctor", "--project", "--offline"}
+	before := walk(t, clone, ".git")
+	out, _ := local.expect(0, args...)
+	local.has(out, "owned content matches the lock")
+	if strings.Contains(out, "verification limit") {
+		t.Fatalf("new install has verification limits:\n%s", out)
+	}
+	sameWalk(t, "offline doctor and clone", before, walk(t, clone, ".git"))
+	if entries, err := os.ReadDir(local.home); err != nil || len(entries) != 0 {
+		t.Fatalf("offline doctor touched HOME: %v, %v", entries, err)
+	}
+	_, errs := local.expect(2, "doctor", "--offline")
+	local.has(errs, "--project")
+	// Online diagnostics still try the configured source.
+	online := &journey{t: t, cwd: clone, home: t.TempDir()}
+	out, _ = online.expect(1, "doctor", "--project")
+	local.has(out, "finding  source")
+
+	p := func(name string) string { return filepath.Join(clone, name) }
+	remove := func(p string) {
+		t.Helper()
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chmod := func(p string, mode os.FileMode) {
+		t.Helper()
+		if err := os.Chmod(p, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	symlink := func(to, path string) {
+		t.Helper()
+		if err := os.Symlink(to, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const lockName = ".livery/lock.json"
+	lockPath := p(lockName)
+	goodLock := readFile(t, lockPath)
+	remove(lockPath)
+	out, _ = local.expect(1, args...)
+	local.has(out, lockName+" is missing")
+
+	var old map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(goodLock), &old); err != nil {
+		t.Fatal(err)
+	}
+	old["schema"] = json.RawMessage("2")
+	delete(old, "executable")
+	saveLock := func() {
+		t.Helper()
+		data, err := json.Marshal(old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, lockPath, string(data))
+	}
+	saveLock()
+	out, _ = local.expect(0, args...)
+	local.has(out, "verification limit", "executable mode")
+	writeFile(t, lockPath, `{"schema":3,"livery":"dev","source":"s","commit":"c","files":{},"merged":[{"path":"opencode.json"}]}`)
+	out, _ = local.expect(1, args...)
+	local.has(out, lockName, "needs a key and entries")
+	old["files"] = json.RawMessage(`{"../outside":"sha256:0"}`)
+	saveLock()
+	out, _ = local.expect(1, args...)
+	local.has(out, lockName, "../outside")
+	writeFile(t, lockPath, goodLock)
+
+	// Extra settings inside an owned MCP entry, unrelated entries, and extra
+	// list elements are all allowed.
+	const mcp = ".mcp.json"
+	mcpPath := p(mcp)
+	updateDoc := func(path string, mutate func(map[string]any)) {
+		t.Helper()
+		var doc map[string]any
+		if err := json.Unmarshal([]byte(readFile(t, path)), &doc); err != nil {
+			t.Fatal(err)
+		}
+		mutate(doc)
+		data, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, path, string(data))
+	}
+	updateDoc(mcpPath, func(doc map[string]any) {
+		servers := doc["mcpServers"].(map[string]any)
+		servers["docs"].(map[string]any)["localPreference"] = true
+		servers["mine"] = map[string]any{"command": "mine"}
+	})
+	// A user config that takes precedence for a future install does not change
+	// which file the lock owns or which fields it owns in that file.
+	updateDoc(p("opencode.json"), func(doc map[string]any) {
+		servers := doc["mcp"].(map[string]any)["servers"].(map[string]any)
+		servers["docs"].(map[string]any)["localPreference"] = true
+	})
+	writeFile(t, p("opencode.jsonc"), `{}`)
+	settings := p(".claude/settings.json")
+	writeFile(t, settings, `{"permissions":{"deny":["Read(./mine)","Read(./.env)"]}}`)
+	local.expect(0, args...)
+
+	const instruction = ".claude/rules/go.md"
+	const script = ".claude/skills/review/scripts/check.sh"
+	remove(p(instruction))
+	writeFile(t, p(".claude/rules/commits.md"), "edited")
+	chmod(p(script), 0o644)
+	updateDoc(mcpPath, func(doc map[string]any) {
+		servers := doc["mcpServers"].(map[string]any)
+		servers["docs"].(map[string]any)["url"] = "https://changed.example"
+		delete(servers, "github")
+	})
+	writeFile(t, settings, `{"permissions":{"deny":["Read(./mine)","Read(./changed)"]}}`)
+	out, _ = local.expect(1, args...)
+	local.has(out, instruction+": missing", ".claude/rules/commits.md: content modified",
+		script+": executable bit modified", mcp+" mcpServers.docs: modified",
+		mcp+" mcpServers.github: missing", ".claude/settings.json permissions.deny[Read(./.env)]: missing or modified")
+
+	symlink(filepath.Join(project, instruction), p(instruction))
+	remove(mcpPath)
+	symlink(filepath.Join(project, mcp), mcpPath)
+	rules := p(".claude/rules")
+	if err := os.Rename(rules, rules+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	symlink(filepath.Join(project, ".claude/rules"), rules)
+	out, _ = local.expect(1, args...)
+	local.has(out, mcp+": symbolic link", instruction+": symbolic link at .claude/rules")
+	remove(rules)
+	if err := os.Rename(rules+"-old", rules); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = local.expect(1, args...)
+	local.has(out, instruction+": symbolic link at "+instruction)
+	remove(lockPath)
+	symlink(filepath.Join(project, lockName), lockPath)
+	_, errs = local.expect(1, args...)
+	local.has(errs, lockName, "symbolic link")
+}

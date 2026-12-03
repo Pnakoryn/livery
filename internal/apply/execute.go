@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"strings"
 
@@ -110,10 +111,14 @@ func partialLock(r Result, completed []Action) lock.Lock {
 	l := r.Old
 	if l.Source == "" { // no old lock: first install
 		l = r.Lock
-		l.Files, l.Merged = nil, nil
+		l.Files, l.Merged, l.Executable = nil, nil, nil
 	}
 	scope := r.Scope()
 	files := map[string]string{}
+	executable := maps.Clone(l.Executable)
+	if scope.Project != "" && executable == nil {
+		executable = map[string]bool{}
+	}
 	for p, sum := range l.Files {
 		files[key(scope, scope.Load(p))] = sum
 	}
@@ -136,8 +141,12 @@ func partialLock(r Result, completed []Action) lock.Lock {
 		if a.Key == "" && a.Name == "" {
 			if a.Op == Remove {
 				delete(files, path)
+				delete(executable, path)
 			} else {
 				files[path] = lock.Sum(a.New)
+				if executable != nil {
+					executable[path] = a.Exec
+				}
 			}
 			return
 		}
@@ -172,6 +181,10 @@ func partialLock(r Result, completed []Action) lock.Lock {
 	}
 
 	l.Files = files
+	if len(executable) == 0 {
+		executable = nil
+	}
+	l.Executable = executable
 	l.Merged = nil
 	for k, entries := range merged {
 		if len(entries) > 0 {

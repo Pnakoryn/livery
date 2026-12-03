@@ -1,0 +1,122 @@
+package apply
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/Pnakoryn/livery/internal/adapter"
+	"github.com/Pnakoryn/livery/internal/lock"
+)
+
+// VerifyProject compares a validated project lock against the working tree. It returns
+// all drift and the number of files whose executable bit is absent from the lock.
+func VerifyProject(project string, l lock.Lock, entryKeys []adapter.EntryKeys) (findings []string, unknownModes int) {
+	scope := lock.Scope{Project: project}
+	read := func(p string) ([]byte, bool, bool) {
+		path := scope.Load(p)
+		if link := linkedElement(path, nil, project); link != "" {
+			findings = append(findings, fmt.Sprintf("%s: symbolic link at %s", p, scope.Show(link)))
+			return nil, false, false
+		}
+		data, present, blocked, executable, err := readFile(path, nil, project)
+		switch {
+		case err != nil:
+			findings = append(findings, err.Error())
+		case blocked:
+			findings = append(findings, p+": path is blocked or is not a regular file")
+		case !present:
+			findings = append(findings, p+": missing")
+		default:
+			return data, executable, true
+		}
+		return nil, false, false
+	}
+	for _, p := range slices.Sorted(maps.Keys(l.Files)) {
+		wantExec, known := l.Executable[p]
+		if !known {
+			unknownModes++
+		}
+		data, executable, ok := read(p)
+		if !ok {
+			continue
+		}
+		if lock.Sum(data) != l.Files[p] {
+			findings = append(findings, p+": content modified")
+		}
+		if known && executable != wantExec {
+			findings = append(findings, p+": executable bit modified")
+		}
+	}
+	keys := map[entryObject][]string{}
+	for _, k := range entryKeys {
+		keys[entryObject{k.Path, k.Key}] = append([]string{}, k.Keys...)
+	}
+	docs := map[string]*Doc{}
+	merged := slices.Clone(l.Merged)
+	lock.SortMerged(merged)
+	for _, m := range merged {
+		d, seen := docs[m.Path]
+		if !seen {
+			if data, _, ok := read(m.Path); ok {
+				var err error
+				d, err = ParseDoc(m.Path, data)
+				if err != nil {
+					findings = append(findings, err.Error())
+				}
+			}
+			docs[m.Path] = d
+		}
+		if d != nil {
+			findings = append(findings, verifyEntries(d, m, keys[entryObject{scope.Load(m.Path), m.Key}])...)
+		}
+	}
+	return findings, unknownModes
+}
+
+func verifyEntries(d *Doc, m lock.Merged, keys []string) []string {
+	var findings []string
+	var entries map[string]string
+	if m.List {
+		items, err := d.Items(m.Key)
+		if err != nil {
+			return []string{err.Error()}
+		}
+		entries = make(map[string]string, len(items))
+		for _, name := range items {
+			// A list element is identified by its text or canonical object. An edit
+			// removes that identity, so it is indistinguishable from a deletion.
+			entries[name] = lock.Sum([]byte(name))
+		}
+	} else {
+		values, err := d.Entries(m.Key)
+		if err != nil {
+			return []string{err.Error()}
+		}
+		entries = make(map[string]string, len(m.Entries))
+		for name := range m.Entries {
+			if value, ok := values[name]; ok {
+				sum, _, err := entrySum(value, keys)
+				if err != nil {
+					return []string{fmt.Sprintf("%s: cannot checksum entry %q under %q: %v", m.Path, name, m.Key, err)}
+				}
+				entries[name] = sum
+			}
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(m.Entries)) {
+		target := Target(m.Path, Action{Key: m.Key, Name: name, List: m.List})
+		sum, ok := entries[name]
+		switch {
+		case !ok:
+			detail := ": missing"
+			if m.List {
+				detail = ": missing or modified"
+			}
+			findings = append(findings, target+detail)
+		case sum != m.Entries[name]:
+			findings = append(findings, target+": modified")
+		}
+	}
+	return findings
+}

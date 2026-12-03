@@ -45,17 +45,21 @@ func configFile(root string) string {
 
 // projectConfigFile is the first existing project config, else <project>/opencode.json.
 func projectConfigFile(project string) string {
-	for _, p := range []string{
-		filepath.Join(project, "opencode.jsonc"),
-		filepath.Join(project, "opencode.json"),
-		filepath.Join(project, ".opencode", "opencode.jsonc"),
-		filepath.Join(project, ".opencode", "opencode.json"),
-	} {
+	for _, p := range projectConfigPaths(project) {
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}
 	}
 	return filepath.Join(project, "opencode.json")
+}
+
+func projectConfigPaths(project string) []string {
+	return []string{
+		filepath.Join(project, "opencode.jsonc"),
+		filepath.Join(project, "opencode.json"),
+		filepath.Join(project, ".opencode", "opencode.jsonc"),
+		filepath.Join(project, ".opencode", "opencode.json"),
+	}
 }
 
 // glob is the instruction folder's glob, with ~/ when the root is below the home folder.
@@ -80,8 +84,18 @@ func (o opencode) cfgFile(env adapter.Env) string {
 
 // EntryKeys: every key server can write.
 func (o opencode) EntryKeys(env adapter.Env) []adapter.EntryKeys {
-	return []adapter.EntryKeys{{Path: o.cfgFile(env), Key: "mcp.servers",
-		Keys: []string{"type", "command", "environment", "url", "headers"}}}
+	paths := []string{}
+	if env.Project != "" {
+		paths = projectConfigPaths(env.Project)
+	} else {
+		paths = append(paths, o.cfgFile(env))
+	}
+	var entries []adapter.EntryKeys
+	for _, path := range paths {
+		entries = append(entries, adapter.EntryKeys{Path: path, Key: "mcp.servers",
+			Keys: []string{"type", "command", "environment", "url", "headers"}})
+	}
+	return entries
 }
 
 func (o opencode) Render(items []content.Item, env adapter.Env) (adapter.Plan, error) {

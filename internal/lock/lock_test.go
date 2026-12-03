@@ -32,7 +32,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatalf("Read: found %v, err %v", found, err)
 	}
 	want := in
-	want.Schema = Schema
+	want.Schema = 2
 	want.Merged = []Merged{in.Merged[2], in.Merged[1], in.Merged[0]}
 	if !reflect.DeepEqual(out, want) {
 		t.Fatalf("round trip:\n got %+v\nwant %+v", out, want)
@@ -233,7 +233,7 @@ func TestWriteFlatSchema2(t *testing.T) {
 }
 
 func TestReadShapes(t *testing.T) {
-	flat := Lock{Schema: Schema, Livery: "0.1.0", Source: "https://example.org/team/Setup.git", Channel: "stable", Tag: "v1.0.0",
+	flat := Lock{Schema: 2, Livery: "0.1.0", Source: "https://example.org/team/Setup.git", Channel: "stable", Tag: "v1.0.0",
 		Commit: "abc", Teams: []string{"web"}, Harnesses: []string{"kiro"}, Files: map[string]string{"~/a": "sha256:1"}}
 	const rest = `"harnesses":["kiro"],"files":{"~/a":"sha256:1"}`
 	cases := []struct {
@@ -244,7 +244,7 @@ func TestReadShapes(t *testing.T) {
 		{"schema 2", `{"schema":2,"livery":"0.1.0","source":"https://example.org/team/Setup.git","channel":"stable","tag":"v1.0.0","commit":"abc","teams":["web"],` + rest + `}`, 0, ""},
 		{"schema 1, one source", `{"schema":1,"livery":"0.1.0","sources":[{"name":"setup","source":"https://example.org/team/Setup.git","channel":"stable","tag":"v1.0.0","commit":"abc","teams":["web"]}],` + rest + `}`, exit.Finding, "older livery|livery setup"},
 		{"no schema, top level", `{"livery":"0.1.0","source":"https://example.org/team/Setup.git","channel":"stable","tag":"v1.0.0","commit":"abc","teams":["web"],` + rest + `}`, exit.Finding, "older livery|livery setup"},
-		{"schema 3", `{"schema":3,"livery":"9.0.0","future":true}`, exit.Finding, "lock schema 3|upgrade livery"},
+		{"schema 4", `{"schema":4,"livery":"9.0.0","future":true}`, exit.Finding, "lock schema 4|upgrade livery"},
 		{"schema 2 with sources", `{"schema":2,"livery":"0.1.0","sources":[{"name":"setup","source":"u","channel":"stable","commit":"abc","teams":[]}],` + rest + `}`, exit.Finding, "not a livery lock"},
 	}
 	for _, c := range cases {
@@ -269,7 +269,7 @@ func TestReadShapes(t *testing.T) {
 					t.Fatalf("message %q lacks %q", e.Message, w)
 				}
 			}
-			if c.name == "schema 3" && !errors.Is(err, ErrNewer) {
+			if c.name == "schema 4" && !errors.Is(err, ErrNewer) {
 				t.Fatalf("err %v is not ErrNewer", err)
 			}
 		})

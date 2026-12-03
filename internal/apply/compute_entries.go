@@ -57,24 +57,11 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 			order = append(order, id)
 		}
 	}
-	type objID struct{ path, key string }
-	ownKeys := map[objID][]string{}
+	ownKeys := map[entryObject][]string{}
 	for _, p := range plans {
 		for _, k := range p.EntryKeys {
-			ownKeys[objID{filepath.Clean(k.Path), k.Key}] = k.Keys
+			ownKeys[entryObject{filepath.Clean(k.Path), k.Key}] = append([]string{}, k.Keys...)
 		}
-	}
-	// diskSum is the checksum of an entry on disk: of livery's keys only when the object has
-	// EntryKeys and the value is a JSON object; extra are then the other keys of the value.
-	diskSum := func(id entryID, disk json.RawMessage) (sum string, extra []member, err error) {
-		if keys, ok := ownKeys[objID{id.path, id.key}]; ok {
-			if own, rest, isObj := splitKeys(disk, keys); isObj {
-				sum, err = lock.SumJSON(compact(own))
-				return sum, rest, err
-			}
-		}
-		sum, err = lock.SumJSON(disk)
-		return sum, nil, err
 	}
 	owned := map[entryID]string{}
 	for _, m := range old.Merged {
@@ -174,7 +161,7 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 		var extra []member
 		if present {
 			a.Old = disk
-			sum, rest, err := diskSum(id, disk)
+			sum, rest, err := entrySum(disk, ownKeys[entryObject{id.path, id.key}])
 			if err != nil {
 				return nil, exit.Findingf("%s: entry %q under %q is not valid JSON; fix the file, then run livery again", id.path, id.name, id.key)
 			}
@@ -210,7 +197,7 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 			// livery's to remove.
 			st.MatchesRecorded = true
 		case present:
-			sum, _, err := diskSum(id, disk)
+			sum, _, err := entrySum(disk, ownKeys[entryObject{id.path, id.key}])
 			if err != nil {
 				return nil, exit.Findingf("%s: entry %q under %q is not valid JSON; fix the file, then run livery again", id.path, id.name, id.key)
 			}
@@ -225,6 +212,20 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 		res.Lock.Merged = append(res.Lock.Merged, lock.Merged{Path: k.path, Key: k.key, List: k.list, Entries: entries})
 	}
 	return actions, nil
+}
+
+type entryObject struct{ path, key string }
+
+// entrySum checksums the owned keys of an entry and returns the other keys for updates.
+func entrySum(disk json.RawMessage, keys []string) (sum string, extra []member, err error) {
+	if keys != nil {
+		if own, rest, isObj := splitKeys(disk, keys); isObj {
+			sum, err = lock.SumJSON(compact(own))
+			return sum, rest, err
+		}
+	}
+	sum, err = lock.SumJSON(disk)
+	return sum, nil, err
 }
 
 // splitKeys splits the JSON object v into its members whose key is in keys and the others,

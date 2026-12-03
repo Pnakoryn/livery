@@ -310,10 +310,9 @@ ok       update: up to date
 ```
 
 - Commit `.livery/` (config and lock) and the files livery writes into the project: then everyone
-  who clones the repository gets the same setup, and `livery doctor --project` can check it. In
-  CI, `- run: livery doctor --project` exits 1 on a finding, for example a file livery owns that
-  was edited by hand, or an installed file or MCP entry that is missing (`livery update --project`
-  restores it). The job needs the livery binary, git and read access to the shared repository.
+  who clones the repository gets the same setup. In CI, `livery doctor --project --offline`
+  verifies the lock and owned files and entries from the checkout. Use `livery doctor --project`
+  to check the shared source and available releases.
 - In a project that has no harness folder yet, name the harness with `--harness`.
 - A local path as `--source` is stored as an absolute path and only works on machines where that
   path exists; use a git URL for a project your team clones.

@@ -56,6 +56,9 @@ func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Re
 		owned[scope.Load(p)] = sum
 	}
 
+	if scope.Project != "" && len(wanted) > 0 {
+		res.Lock.Executable = map[string]bool{}
+	}
 	var actions []Action
 	for _, path := range order {
 		f := wanted[path]
@@ -91,7 +94,15 @@ func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Re
 			a.Op = Write
 		}
 		if sum, ok := d.sum(newSum, oldSum); ok {
-			res.Lock.Files[key(scope, path)] = sum
+			p := key(scope, path)
+			res.Lock.Files[p] = sum
+			if res.Lock.Executable != nil {
+				if d.Record == recordWanted {
+					res.Lock.Executable[p] = f.Exec
+				} else if executable, ok := old.Executable[p]; ok {
+					res.Lock.Executable[p] = executable
+				}
+			}
 		}
 		actions = append(actions, a)
 	}
@@ -241,7 +252,7 @@ func readFile(path string, roots []string, bound string) (data []byte, present, 
 		return nil, false, false, false, nil
 	case err != nil:
 		return nil, false, false, false, exit.Environmentf("%s: cannot read: %v; check its permissions, then run livery again", path, err)
-	case fi.IsDir(), fi.Mode()&fs.ModeSymlink != 0:
+	case !fi.Mode().IsRegular():
 		return nil, false, true, false, nil
 	}
 	data, err = os.ReadFile(path)
