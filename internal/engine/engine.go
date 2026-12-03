@@ -236,7 +236,7 @@ func checkRelease(env adapter.Env, res source.Resolved, old lock.Lock, expected,
 		return nil
 	}
 	project := apply.ProjectArg(env.Project)
-	if old.Source == res.Source && old.Tag == res.Tag && !strings.EqualFold(old.Commit, res.Commit) {
+	if old.Tag == res.Tag && source.Canonical(old.Source) == res.Source && !strings.EqualFold(old.Commit, res.Commit) {
 		if retry == "" {
 			retry = "livery update" + project
 		}

@@ -91,7 +91,8 @@ func (c *change) report(command string, plan bool, stdout io.Writer) error {
 	p := c.p
 	tag := tagLabel(p.Resolved.Tag)
 	old := p.Result.Old
-	c.goBack = old.Source == p.Resolved.Source && old.Tag != "" && p.Resolved.Tag != "" && old.Tag != p.Resolved.Tag
+	c.goBack = old.Tag != "" && p.Resolved.Tag != "" && old.Tag != p.Resolved.Tag &&
+		source.Canonical(old.Source) == p.Resolved.Source
 	if c.goBack {
 		tag = old.Tag + " -> " + tag
 	}

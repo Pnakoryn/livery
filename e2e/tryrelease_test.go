@@ -104,7 +104,30 @@ func TestFirstInstallWithExpectedCommit(t *testing.T) {
 
 	j.expect(0, "uninstall")
 	j.expect(1, "update")
+	before = walk(t, j.home, ".cache/livery")
+	_, errs = j.expect(1, "setup", "--source", j.src+"/")
+	j.has(errs, "v0.1.0", first, second)
+	sameWalk(t, "saved pin with equivalent source path", before, walk(t, j.home, ".cache/livery"))
 	j.expect(0, "setup", "--channel", "stable")
+}
+
+func TestMovedTagWithEquivalentSourcePath(t *testing.T) {
+	j := newJourney(t)
+	first := git(t, j.src, "rev-parse", "v0.1.0^{commit}")
+	j.expect(0, "setup", "--source", j.src, "--channel", "v0.1.0")
+
+	// Older versions stored the absolute path verbatim in the lock.
+	lockPath := j.path(".config/livery/lock.json")
+	lock := readFile(t, lockPath)
+	writeFile(t, lockPath, strings.Replace(lock, j.src, j.src+"/", 1))
+
+	tagV2(t, j)
+	second := git(t, j.src, "rev-parse", "v0.2.0^{commit}")
+	git(t, j.src, "tag", "-f", "v0.1.0", second)
+	before := walk(t, j.home, ".cache/livery")
+	_, errs := j.expect(1, "setup", "--source", j.src+"/.")
+	j.has(errs, "tag v0.1.0 moved", first, second)
+	sameWalk(t, "moved tag with equivalent source path", before, walk(t, j.home, ".cache/livery"))
 }
 
 func TestUnknownTagLists(t *testing.T) {
