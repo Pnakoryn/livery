@@ -62,6 +62,8 @@ jobs:
           {
             echo "Install: see the [README](https://github.com/${GITHUB_REPOSITORY}#install)."
             echo
+            echo "Upgrading from an earlier release? See the [upgrade notes](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/upgrade.md)."
+            echo
             echo '```'
             cat dist/SHA256SUMS
             echo '```'
