@@ -56,14 +56,25 @@ func isExecutable(mode fs.FileMode, project bool) bool {
 	return mode&0o111 != 0
 }
 
+type recordedFile struct {
+	sum        string
+	executable bool
+	modeKnown  bool
+}
+
+func (f recordedFile) modeChanged(executable bool) bool {
+	return f.modeKnown && f.executable != executable
+}
+
 func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Result) ([]Action, error) {
 	wanted, order, err := wantedFiles(plans, scope.Project == "")
 	if err != nil {
 		return nil, err
 	}
-	owned := map[string]string{}
+	owned := map[string]recordedFile{}
 	for p, sum := range old.Files {
-		owned[scope.Load(p)] = sum
+		executable, known := old.Executable[p]
+		owned[scope.Load(p)] = recordedFile{sum, executable, scope.Project != "" && known}
 	}
 
 	if scope.Project != "" && len(wanted) > 0 {
@@ -85,29 +96,28 @@ func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Re
 			blocked = false
 			a.afterRemove = true
 		}
-		oldSum, isOwned := owned[path]
+		recorded, isOwned := owned[path]
 		st := state{Blocked: blocked, Present: present, Owned: isOwned}
 		if present {
 			a.Old = disk
 			diskSum := lock.Sum(disk)
-			st.MatchesWanted = diskSum == newSum
-			st.MatchesRecorded = isOwned && diskSum == oldSum
+			a.oldExec = isExecutable(mode, scope.Project != "")
+			a.ModeChanged = recorded.modeChanged(a.oldExec)
+			st.MatchesWanted = diskSum == newSum && a.oldExec == f.Exec
+			st.MatchesRecorded = isOwned && diskSum == recorded.sum
+			// If the bytes already match the release, a clean or unrecorded mode can be updated.
+			if isOwned && !a.ModeChanged && diskSum == newSum {
+				st.MatchesRecorded = true
+			}
 		}
 		res.checkMode(path, present, mode)
-		modeOnly := st.MatchesWanted && isExecutable(mode, scope.Project != "") != f.Exec
-		if modeOnly && !isOwned {
-			// Same bytes, other executable bit, not livery's: it is not the wanted file, and
-			// livery does not change a file it does not own.
-			st.MatchesWanted = false
-		}
 		d := decide(true, st, res.adopt)
+		if a.ModeChanged {
+			d = decision{actEdited, recordOld}
+		}
 		a.Op, _ = d.op(Write, Remove)
 		a.Missing = !present && !blocked && isOwned
-		if modeOnly && isOwned {
-			// Same bytes, other executable bit: rewrite them with the wanted mode.
-			a.Op = Write
-		}
-		if sum, ok := d.sum(newSum, oldSum); ok {
+		if sum, ok := d.sum(newSum, recorded.sum); ok {
 			p := key(scope, path)
 			res.Lock.Files[p] = sum
 			if res.Lock.Executable != nil {
@@ -121,7 +131,7 @@ func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Re
 		actions = append(actions, a)
 	}
 
-	for path, oldSum := range owned {
+	for path, recorded := range owned {
 		if _, ok := wanted[path]; ok {
 			continue
 		}
@@ -139,11 +149,11 @@ func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Re
 		// Blocked: something else (a directory, a symbolic link) took the place of the file: it
 		// is the user's now. Absent: already gone, nothing to do and no longer owned.
 		st := state{Blocked: blocked, Present: present, Owned: true}
-		if present {
-			st.MatchesRecorded = lock.Sum(disk) == oldSum
-		}
+		executable := isExecutable(mode, scope.Project != "")
+		modeChanged := present && recorded.modeChanged(executable)
+		st.MatchesRecorded = present && !modeChanged && lock.Sum(disk) == recorded.sum
 		if op, ok := decide(false, st, false).op(Write, Remove); ok {
-			actions = append(actions, Action{Op: op, Path: path, Old: disk})
+			actions = append(actions, Action{Op: op, Path: path, Old: disk, oldExec: executable, ModeChanged: modeChanged})
 		}
 	}
 	return actions, nil
@@ -163,16 +173,16 @@ var errNotCleared = errors.New("not removed by this run")
 
 // removedByRun reports whether this run removes the file at path: livery owns it, it is not
 // wanted any more, and it is a regular file (not behind a link) as recorded.
-func removedByRun(path string, wanted map[string]adapter.File, owned map[string]string, res *Result) bool {
-	oldSum, ok := owned[path]
+func removedByRun(path string, wanted map[string]adapter.File, owned map[string]recordedFile, res *Result) bool {
+	recorded, ok := owned[path]
 	if !ok {
 		return false
 	}
 	if _, ok := wanted[path]; ok {
 		return false
 	}
-	disk, present, blocked, _, err := readFile(path, res.linkRoots(), res.bound())
-	return err == nil && present && !blocked && lock.Sum(disk) == oldSum
+	disk, present, blocked, mode, err := readFile(path, res.linkRoots(), res.bound())
+	return err == nil && present && !blocked && lock.Sum(disk) == recorded.sum && !recorded.modeChanged(isExecutable(mode, res.Project != ""))
 }
 
 // clearedByRun reports whether what blocks the wanted file at path is removed by this run, so
@@ -180,7 +190,7 @@ func removedByRun(path string, wanted map[string]adapter.File, owned map[string]
 // regular file this run removes (a file that becomes a folder); (b) path is a directory whose
 // every entry below it, at any depth, is a regular file this run removes, and that holds no
 // empty folder (a folder that becomes a file). A link anywhere never counts.
-func clearedByRun(path string, wanted map[string]adapter.File, owned map[string]string, res *Result) bool {
+func clearedByRun(path string, wanted map[string]adapter.File, owned map[string]recordedFile, res *Result) bool {
 	if linkedElement(path, res.linkRoots(), res.bound()) != "" {
 		return false
 	}

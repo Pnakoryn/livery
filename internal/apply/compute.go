@@ -44,6 +44,9 @@ type Action struct {
 	Old, New []byte
 	Exec     bool
 	Origin   string
+	// ModeChanged identifies a local change to a recorded executable bit.
+	ModeChanged bool
+	oldExec     bool
 	// Sum is the checksum the lock records for a non-list entry: the one of the wanted value,
 	// which New may extend with keys the entry already had that livery does not own.
 	Sum string
@@ -145,6 +148,10 @@ func (r Result) Blocked() []Action {
 func (r Result) InstallBlockers() []Action {
 	out := r.InstallDrift()
 	for _, a := range r.Actions {
+		// Strict preflight already reports this edit as executable bit drift.
+		if r.strictRetry != "" && a.ModeChanged {
+			continue
+		}
 		if skipsInstallChange(a) {
 			out = append(out, a)
 		}
