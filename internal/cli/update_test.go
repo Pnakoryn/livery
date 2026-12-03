@@ -215,22 +215,22 @@ func TestUpdateMovedTag(t *testing.T) {
 		t.Fatalf("git tag -f: %v\n%s", err, b)
 	}
 
-	re := regexp.MustCompile(`(?m)^warning: tag v1\.0\.0 moved from [0-9a-f]{12} to [0-9a-f]{12} since the last run;`)
+	re := regexp.MustCompile(`tag v1\.0\.0 moved from [0-9a-f]{40} to [0-9a-f]{40};`)
 	code, out, errs := runUpdate(t, env, "--plan")
-	if code != 0 || !re.MatchString(out) {
+	if code != 1 || !re.MatchString(errs) {
 		t.Fatalf("plan: exit %d: %s%s", code, out, errs)
 	}
-	if c, doc, derr := runDoctor(t, env); c != 0 || !strings.Contains(doc, "info     tag: v1.0.0 moved from ") {
+	if c, doc, derr := runDoctor(t, env); c != 1 || !re.MatchString(doc) {
 		t.Fatalf("doctor: exit %d: %s%s", c, doc, derr)
 	}
 	code, out, errs = runUpdate(t, env)
-	if code != 0 || !re.MatchString(out) {
+	if code != 1 || !re.MatchString(errs) {
 		t.Fatalf("update: exit %d: %s%s", code, out, errs)
 	}
 
 	enginetest.Commit(t, src, map[string]string{"base/instructions/go.md": "go rules 3\n"}, "v1.1.0")
 	code, out, errs = runUpdate(t, env)
-	if code != 0 || strings.Contains(out, "warning: tag") {
+	if code != 0 || !strings.Contains(out, "v1.0.0 -> v1.1.0") {
 		t.Fatalf("new tag: exit %d: %s%s", code, out, errs)
 	}
 }

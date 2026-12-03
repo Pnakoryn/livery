@@ -10,6 +10,9 @@ import (
 
 var releaseTagRe = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
+// ValidReleaseTag reports whether s is an exact release tag.
+func ValidReleaseTag(s string) bool { return releaseTagRe.MatchString(s) }
+
 // ValidChannel reports whether s is a valid channel name: "stable", "next", or
 // an exact release tag vM.m.p where each component is a decimal number without
 // a leading zero (a single 0 is fine).
@@ -17,7 +20,7 @@ func ValidChannel(s string) bool {
 	if s == "stable" || s == "next" {
 		return true
 	}
-	return releaseTagRe.MatchString(s)
+	return ValidReleaseTag(s)
 }
 
 // PickStable returns the release tag with the highest version from tags,

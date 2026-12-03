@@ -23,7 +23,7 @@ type Resolved struct {
 	Source  string
 	Channel string
 	Tag     string // empty for channel next
-	Commit  string // full 40-hex id
+	Commit  string // full Git commit ID
 	Newest  string // the newest vX.Y.Z tag in the cache after the fetch; empty when there is none
 }
 
@@ -139,6 +139,15 @@ func ShortCommit(c string) string {
 		return c[:12]
 	}
 	return c
+}
+
+// ValidCommit reports whether s is a full Git commit ID in hexadecimal.
+func ValidCommit(s string) bool {
+	if len(s) != sha256.Size*2 && len(s) != 40 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
 }
 
 // Canonical makes a relative path that exists on disk absolute and clean; anything else (URLs,

@@ -58,14 +58,7 @@ type Prepared struct {
 	Config   config.Config
 	Resolved source.Resolved
 	// Teams are the team names found under teams/ in the source, sorted.
-	Teams []string
-	// MovedTag is the warning line when the resolved tag points to another commit than in the
-	// old lock; empty otherwise. TagFrom and TagTo are the shortened commits.
-	MovedTag string
-	TagFrom  string
-	TagTo    string
-	// OldTag is the tag of the old lock when it has the same source and a tag; empty otherwise.
-	OldTag    string
+	Teams     []string
 	Overrides []content.Override
 	// Items are the combined items of every layer, as rendered.
 	Items  []content.Item
@@ -208,39 +201,65 @@ type fetched struct {
 	err   error
 }
 
-func (f *Fetcher) fetch(env adapter.Env, src, channel string) (source.Resolved, string, []string, error) {
+func (f *Fetcher) fetch(env adapter.Env, cfg config.Config, old lock.Lock) (source.Resolved, string, []string, error) {
 	if f == nil {
-		return fetch(env, src, channel, "")
+		f = &Fetcher{}
 	}
-	key := [2]string{src, channel}
-	if r, ok := f.done[key]; ok {
-		return r.res, r.dir, r.teams, r.err
+	key := [2]string{cfg.Source, cfg.Channel}
+	r, cached := f.done[key]
+	if !cached {
+		res, err := source.Resolve(paths.CacheDir(env), cfg.Source, cfg.Channel, f.Retry)
+		if err != nil {
+			return res, "", nil, err
+		}
+		r.res = res
 	}
-	res, dir, teams, err := fetch(env, src, channel, f.Retry)
-	if f.done == nil {
-		f.done = map[[2]string]fetched{}
+	// Setup discovers teams before taking the run lock. Check the current lock again in
+	// Prepare before using the same resolved commit to apply the change.
+	if err := checkRelease(env, r.res, old, cfg.ExpectCommit, f.Retry); err != nil {
+		return r.res, "", nil, err
 	}
-	f.done[key] = fetched{res, dir, teams, err}
-	return res, dir, teams, err
+	if !cached {
+		r.dir, r.teams, r.err = inspectSource(paths.CacheDir(env), r.res)
+		if f.done == nil {
+			f.done = map[[2]string]fetched{}
+		}
+		f.done[key] = r
+	}
+	return r.res, r.dir, r.teams, r.err
 }
 
-// fetch resolves and exports the source, reads the manifest and lists teams/ (sorted).
-func fetch(env adapter.Env, src, channel, retry string) (source.Resolved, string, []string, error) {
-	cache := paths.CacheDir(env)
-	res, err := source.Resolve(cache, src, channel, retry)
-	if err != nil {
-		return res, "", nil, err
+// checkRelease compares the resolved commit with the lock and any explicit pin before
+// exporting and loading the release.
+func checkRelease(env adapter.Env, res source.Resolved, old lock.Lock, expected, retry string) error {
+	if res.Tag == "" {
+		return nil
 	}
+	project := apply.ProjectArg(env.Project)
+	if old.Source == res.Source && old.Tag == res.Tag && !strings.EqualFold(old.Commit, res.Commit) {
+		if retry == "" {
+			retry = "livery update" + project
+		}
+		return exit.Findingf("source %s: tag %s moved from %s to %s; ask the maintainer to restore the original tag, then rerun %s with the same flags", res.Source, res.Tag, old.Commit, res.Commit, retry)
+	}
+	if expected != "" && !strings.EqualFold(expected, res.Commit) {
+		return exit.Findingf("source %s: tag %s points to %s, expected %s; verify the release with the maintainer, then run livery setup%s with the verified --source, --channel and --expect-commit", res.Source, res.Tag, res.Commit, expected, project)
+	}
+	return nil
+}
+
+// inspectSource exports the source, reads the manifest and lists teams/ (sorted).
+func inspectSource(cache string, res source.Resolved) (string, []string, error) {
 	dir, err := source.Export(cache, res)
 	if err != nil {
-		return res, "", nil, err
+		return "", nil, err
 	}
 	if _, err := content.ReadManifest(os.DirFS(dir)); err != nil {
-		return res, dir, nil, err
+		return dir, nil, err
 	}
 	entries, err := os.ReadDir(filepath.Join(dir, "teams"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return res, dir, nil, exit.Environmentf("cannot read %s: %v; if teams in the shared repository is a file, replace it with a directory (or remove it) and tag a new release, otherwise remove the cache directory %s; then run livery update", filepath.Join(dir, "teams"), err, cache)
+		return dir, nil, exit.Environmentf("cannot read %s: %v; if teams in the shared repository is a file, replace it with a directory (or remove it) and tag a new release, otherwise remove the cache directory %s; then run livery update", filepath.Join(dir, "teams"), err, cache)
 	}
 	var teams []string
 	for _, e := range entries {
@@ -249,13 +268,13 @@ func fetch(env adapter.Env, src, channel, retry string) (source.Resolved, string
 		}
 	}
 	sort.Strings(teams)
-	return res, dir, teams, nil
+	return dir, teams, nil
 }
 
 // Teams resolves the source and returns the team names under teams/, sorted.
-func Teams(f *Fetcher, env adapter.Env, src, channel string) ([]string, source.Resolved, error) {
-	res, _, teams, err := f.fetch(env, src, channel)
-	return teams, res, err
+func Teams(f *Fetcher, env adapter.Env, cfg config.Config, old lock.Lock) ([]string, error) {
+	_, _, teams, err := f.fetch(env, cfg, old)
+	return teams, err
 }
 
 // Prepare resolves the source, builds the items and computes the change.
@@ -265,7 +284,11 @@ func Prepare(f *Fetcher, env adapter.Env, version string, cfg config.Config) (Pr
 	if cfg.Source == "" {
 		return p, exit.Usagef("no source in %s; run `livery setup`", paths.ConfigFile(env))
 	}
-	base, teams, err := prepareSource(f, env, &p)
+	old, _, err := lock.ReadIn(paths.LockFile(env), lock.ScopeOf(env))
+	if err != nil {
+		return p, err
+	}
+	base, teams, err := prepareSource(f, env, &p, old)
 	if err != nil {
 		return p, err
 	}
@@ -274,19 +297,7 @@ func Prepare(f *Fetcher, env adapter.Env, version string, cfg config.Config) (Pr
 		return p, err
 	}
 
-	old, _, err := lock.ReadIn(paths.LockFile(env), lock.ScopeOf(env))
-	if err != nil {
-		return p, err
-	}
 	res := p.Resolved
-	if old.Source == res.Source {
-		p.OldTag = old.Tag
-	}
-	if old.Source == res.Source && old.Tag != "" && old.Tag == res.Tag && old.Commit != res.Commit {
-		p.TagFrom, p.TagTo = source.ShortCommit(old.Commit), source.ShortCommit(res.Commit)
-		p.MovedTag = fmt.Sprintf("warning: tag %s moved from %s to %s since the last run; a release tag should never change, ask the owner of the shared repository",
-			res.Tag, p.TagFrom, p.TagTo)
-	}
 	meta := lock.Lock{Livery: version, Source: res.Source, Channel: res.Channel, Tag: res.Tag, Commit: res.Commit,
 		Teams: cfg.Teams, Harnesses: cfg.Harnesses}
 	p.Result, err = apply.Compute(plans, old, meta, lock.ScopeOf(env), "")
@@ -372,9 +383,6 @@ func PrepareInstalled(env adapter.Env, version string, old lock.Lock) (Prepared,
 	if err != nil {
 		return p, err
 	}
-	if old.Source == res.Source {
-		p.OldTag = old.Tag
-	}
 	meta := lock.Lock{Livery: version, Source: res.Source, Channel: res.Channel, Tag: res.Tag, Commit: res.Commit,
 		Teams: old.Teams, Harnesses: old.Harnesses}
 	p.Result, err = apply.Compute(plans, old, meta, lock.ScopeOf(env), "")
@@ -397,9 +405,9 @@ func MissingTeam(src string, wanted, found []string) string {
 }
 
 // prepareSource fetches the source of p.Config into p and loads its base and chosen teams.
-func prepareSource(f *Fetcher, env adapter.Env, p *Prepared) ([]content.Item, [][]content.Item, error) {
+func prepareSource(f *Fetcher, env adapter.Env, p *Prepared, old lock.Lock) ([]content.Item, [][]content.Item, error) {
 	cfg := p.Config
-	res, dir, found, err := f.fetch(env, cfg.Source, cfg.Channel)
+	res, dir, found, err := f.fetch(env, cfg, old)
 	p.Resolved = res
 	if err != nil {
 		return nil, nil, err
@@ -440,7 +448,8 @@ type SourceCatalog struct {
 // Catalog resolves and exports the source and loads base and every team under teams/.
 // It writes nothing outside the cache directory.
 func Catalog(env adapter.Env, address, channel, retry string) (SourceCatalog, error) {
-	res, dir, teams, err := fetch(env, address, channel, retry)
+	f := Fetcher{Retry: retry}
+	res, dir, teams, err := f.fetch(env, config.Config{Source: address, Channel: channel}, lock.Lock{})
 	c := SourceCatalog{Resolved: res}
 	if err != nil {
 		return c, err

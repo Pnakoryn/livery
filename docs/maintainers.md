@@ -112,9 +112,11 @@ to no item: it is not installed, but `check` reports it the same way.
 
 ## Releases and channels
 
-A release is a `vX.Y.Z` tag on the shared repository. A tag should never move to another
-commit: `update` and `doctor` say so when one did since a developer's last run. Developers follow
-a **channel**:
+A release is a `vX.Y.Z` tag on the shared repository. Configure protected release tags on your Git
+host to prevent updates and deletions. Publish changes under new tags and share the full commit ID
+with developers who pin a release or automate installs. When the resolved commit differs from an
+explicit pin or from the current lock for that source and tag, livery reports the mismatch and
+stops. Developers follow a **channel**:
 
 | Channel | They get |
 | --- | --- |

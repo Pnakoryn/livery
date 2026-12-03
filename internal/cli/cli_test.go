@@ -153,12 +153,14 @@ func TestCommandHelpFormat(t *testing.T) {
 		}
 	}
 	_, out, _ := helpRun(t, "setup", "--help")
+	out = regexp.MustCompile(`[ ]{3,}`).ReplaceAllString(out, "   ")
 	for _, want := range []string{
 		"  --channel <channel>   stable (newest release, the default)",
-		"  --harness <name>      coding agent to set up: kiro, claude or opencode; repeat for several; replaces the saved list",
-		"  --source <address>    git URL or folder of your team's shared repository",
-		`  --team <name>         team to install; repeat for several; replaces the saved list; --team "" for none`,
-		"  --plan                show the change and write nothing",
+		"  --expect-commit <commit>   full Git commit ID the exact release tag must point to",
+		"  --harness <name>   coding agent to set up: kiro, claude or opencode; repeat for several; replaces the saved list",
+		"  --source <address>   git URL or folder of your team's shared repository",
+		`  --team <name>   team to install; repeat for several; replaces the saved list; --team "" for none`,
+		"  --plan   show the change and write nothing",
 		"Without a terminal setup never asks",
 		"a later setup keeps the saved source, harnesses and teams unless the flag is given",
 		"livery setup --channel v1.2.0   # stay on one release",

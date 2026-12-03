@@ -27,6 +27,9 @@ func planCommand(command string, cfg config.Config, env adapter.Env) string {
 	if cfg.Channel != "" && cfg.Channel != "stable" {
 		parts = append(parts, "--channel", argQuote(cfg.Channel))
 	}
+	if cfg.ExpectCommit != "" {
+		parts = append(parts, "--expect-commit", argQuote(cfg.ExpectCommit))
+	}
 	for _, h := range cfg.Harnesses {
 		parts = append(parts, "--harness", argQuote(h))
 	}
@@ -87,14 +90,12 @@ func prepareChange(f *engine.Fetcher, command string, cfg config.Config, plan bo
 func (c *change) report(command string, plan bool, stdout io.Writer) error {
 	p := c.p
 	tag := tagLabel(p.Resolved.Tag)
-	c.goBack = p.OldTag != "" && p.Resolved.Tag != "" && p.OldTag != p.Resolved.Tag
+	old := p.Result.Old
+	c.goBack = old.Source == p.Resolved.Source && old.Tag != "" && p.Resolved.Tag != "" && old.Tag != p.Resolved.Tag
 	if c.goBack {
-		tag = p.OldTag + " -> " + tag
+		tag = old.Tag + " -> " + tag
 	}
 	_, _ = fmt.Fprintf(stdout, "livery %s: %s %s (%s)\n", command, p.Resolved.Source, tag, source.ShortCommit(p.Resolved.Commit))
-	if p.MovedTag != "" {
-		_, _ = fmt.Fprintln(stdout, p.MovedTag)
-	}
 	apply.Report(stdout, p.Result, !plan)
 	for _, n := range p.Notes {
 		_, _ = fmt.Fprintf(stdout, "note    %s\n", n)
@@ -143,7 +144,8 @@ func applyChange(c *change, stdout io.Writer, env adapter.Env, hint string) erro
 			_, _ = fmt.Fprintf(stdout, "fixed on %s: livery update will not install newer releases; to follow releases again: livery setup%s --channel stable\n",
 				c.cfg.Channel, projectArg(env))
 		} else {
-			_, _ = fmt.Fprintf(stdout, "to go back: livery setup%s --channel %s\n", projectArg(env), p.OldTag)
+			old := p.Result.Old
+			_, _ = fmt.Fprintf(stdout, "to go back: livery setup%s --channel %s --expect-commit %s\n", projectArg(env), argQuote(old.Tag), argQuote(old.Commit))
 		}
 	}
 	for _, a := range c.edited {

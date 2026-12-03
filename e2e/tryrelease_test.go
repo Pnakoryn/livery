@@ -19,6 +19,7 @@ func tagV2(t *testing.T, j *journey) {
 // and the printed command works.
 func TestTryRelease(t *testing.T) {
 	j := newJourney(t)
+	first := git(t, j.src, "rev-parse", "v0.1.0^{commit}")
 	out, _ := j.expect(0, "setup", "--source", j.src)
 	if strings.Contains(out, "->") || strings.Contains(out, "to go back") {
 		t.Errorf("first install shows an arrow or go-back line:\n%s", out)
@@ -32,13 +33,13 @@ func TestTryRelease(t *testing.T) {
 	}
 
 	out, _ = j.expect(0, "update")
-	j.has(out, "v0.1.0 -> v0.2.0", "to go back: livery setup --channel v0.1.0")
+	j.has(out, "v0.1.0 -> v0.2.0", "to go back: livery setup --channel v0.1.0 --expect-commit "+first)
 	out, _ = j.expect(0, "update")
 	if strings.Contains(out, "->") && strings.Contains(strings.SplitN(out, "\n", 2)[0], "->") || strings.Contains(out, "to go back") {
 		t.Errorf("second update shows an arrow or go-back line:\n%s", out)
 	}
 
-	out, _ = j.expect(0, "setup", "--channel", "v0.1.0")
+	out, _ = j.expect(0, "setup", "--channel", "v0.1.0", "--expect-commit", first)
 	j.has(out, "v0.2.0 -> v0.1.0", "fixed on v0.1.0: livery update will not install newer releases", "--channel stable")
 	if strings.Contains(out, "to go back") {
 		t.Errorf("a tag channel prints the go-back line:\n%s", out)
@@ -50,6 +51,7 @@ func TestTryRelease(t *testing.T) {
 
 func TestTryReleaseProject(t *testing.T) {
 	j := newJourney(t)
+	first := git(t, j.src, "rev-parse", "v0.1.0^{commit}")
 	proj := filepath.Join(t.TempDir(), "project")
 	if err := os.MkdirAll(proj, 0o755); err != nil {
 		t.Fatal(err)
@@ -58,7 +60,51 @@ func TestTryReleaseProject(t *testing.T) {
 	j.expect(0, "setup", "--project", "--source", j.src, "--harness", "kiro")
 	tagV2(t, j)
 	out, _ := j.expect(0, "update", "--project")
-	j.has(out, "livery setup --project --channel v0.1.0")
+	j.has(out, "livery setup --project --channel v0.1.0 --expect-commit "+first)
+}
+
+func TestBoundRollbackRejectsMovedTag(t *testing.T) {
+	j := newJourney(t)
+	first := git(t, j.src, "rev-parse", "v0.1.0^{commit}")
+	j.expect(0, "setup", "--source", j.src)
+	tagV2(t, j)
+	out, _ := j.expect(0, "update")
+	j.has(out, "to go back: livery setup --channel v0.1.0 --expect-commit "+first)
+	second := git(t, j.src, "rev-parse", "v0.2.0^{commit}")
+	git(t, j.src, "tag", "-f", "v0.1.0", second)
+
+	before := walk(t, j.home, ".cache/livery")
+	_, errs := j.expect(1, "setup", "--channel", "v0.1.0", "--expect-commit", first)
+	j.has(errs, "v0.1.0", first, second, "livery setup")
+	sameWalk(t, "rejected rollback", before, walk(t, j.home, ".cache/livery"))
+}
+
+func TestFirstInstallWithExpectedCommit(t *testing.T) {
+	j := newJourney(t)
+	first := git(t, j.src, "rev-parse", "v0.1.0^{commit}")
+	tagV2(t, j)
+	second := git(t, j.src, "rev-parse", "v0.2.0^{commit}")
+	before := walk(t, j.home, ".cache/livery")
+	_, errs := j.expect(1, "setup", "--source", j.src, "--channel", "v0.1.0", "--expect-commit", second)
+	j.has(errs, "v0.1.0", first, second, "livery setup")
+	sameWalk(t, "rejected first install", before, walk(t, j.home, ".cache/livery"))
+
+	// Compare with the tagged commit, including when the ref points to an annotated tag.
+	git(t, j.src, "tag", "-fa", "v0.1.0", first, "-m", "annotated release")
+	j.expect(0, "setup", "--source", j.src, "--channel", "v0.1.0", "--expect-commit", first)
+	before = walk(t, j.home, ".cache/livery")
+	git(t, j.src, "tag", "-f", "v0.1.0", second)
+	_, errs = j.expect(1, "update")
+	j.has(errs, "v0.1.0", first, second, "livery update")
+	sameWalk(t, "rejected pinned update", before, walk(t, j.home, ".cache/livery"))
+
+	// Even supplying the moved commit does not override the installed release's lock.
+	j.expect(1, "setup", "--channel", "v0.1.0", "--expect-commit", second)
+	sameWalk(t, "rejected pin replacement", before, walk(t, j.home, ".cache/livery"))
+
+	j.expect(0, "uninstall")
+	j.expect(1, "update")
+	j.expect(0, "setup", "--channel", "stable")
 }
 
 func TestUnknownTagLists(t *testing.T) {

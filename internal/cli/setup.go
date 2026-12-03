@@ -63,9 +63,9 @@ func setup(args []string, stdin io.Reader, stdout io.Writer, env adapter.Env, in
 
 // setupRun is one run of setup: its flags, where it works and what it learned on the way.
 type setupRun struct {
-	src, channel     string
-	teams, harnesses listFlag
-	plan, project    bool
+	src, channel, expectCommit string
+	teams, harnesses           listFlag
+	plan, project              bool
 
 	in          *bufio.Reader
 	stdout      io.Writer
@@ -85,6 +85,13 @@ func parseSetup(args []string, stdin io.Reader, stdout io.Writer, env adapter.En
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	fs.StringVar(&s.src, "source", "", "`address` git URL or folder of your team's shared repository")
 	fs.StringVar(&s.channel, "channel", "", "`channel` stable (newest release, the default), next (newest commit), or a release tag such as v1.2.0")
+	fs.Func("expect-commit", "`commit` full Git commit ID the exact release tag must point to", func(value string) error {
+		if !source.ValidCommit(value) {
+			return fmt.Errorf("pass --expect-commit with a full hexadecimal Git commit ID")
+		}
+		s.expectCommit = strings.ToLower(value)
+		return nil
+	})
 	fs.Var(&s.teams, "team", "`name` team to install; repeat for several; replaces the saved list; --team \"\" for none")
 	fs.Var(&s.harnesses, "harness", "`name` coding agent to set up: "+orList(engine.Names())+"; repeat for several; replaces the saved list")
 	fs.BoolVar(&s.plan, "plan", false, "show the change and write nothing")
@@ -136,8 +143,16 @@ func (s *setupRun) resolveConfig() (config.Config, error) {
 	if err := s.chooseSource(&cfg); err != nil {
 		return cfg, err
 	}
-	s.fetcher = &engine.Fetcher{Retry: "livery setup" + projectArg(s.env)}
-	teams, _, err := engine.Teams(s.fetcher, s.env, cfg.Source, cfg.Channel)
+	setup := "livery setup" + projectArg(s.env)
+	if err := cfg.ValidateReleasePin(s.path, setup); err != nil {
+		return cfg, err
+	}
+	old, _, err := lock.ReadIn(paths.LockFile(s.env), lock.ScopeOf(s.env))
+	if err != nil {
+		return cfg, err
+	}
+	s.fetcher = &engine.Fetcher{Retry: setup}
+	teams, err := engine.Teams(s.fetcher, s.env, cfg, old)
 	if err != nil {
 		return cfg, err
 	}
@@ -147,7 +162,7 @@ func (s *setupRun) resolveConfig() (config.Config, error) {
 	if err := s.chooseTeams(&cfg, teams); err != nil {
 		return cfg, err
 	}
-	if err := cfg.Validate(s.path, engine.Names(), "livery setup"+projectArg(s.env)); err != nil {
+	if err := cfg.Validate(s.path, engine.Names(), setup); err != nil {
 		return cfg, err
 	}
 	if m := engine.MissingTeam(cfg.Source, cfg.Teams, teams); m != "" {
@@ -164,6 +179,7 @@ func (s *setupRun) loadConfig() (config.Config, error) {
 		return cfg, err
 	}
 	s.found = found
+	oldSource, oldChannel := source.Canonical(cfg.Source), cfg.Channel
 	if s.src != "" {
 		cfg.Source = expandHome(s.env, s.src)
 	}
@@ -172,6 +188,15 @@ func (s *setupRun) loadConfig() (config.Config, error) {
 	}
 	if cfg.Channel == "" {
 		cfg.Channel = "stable"
+	}
+	if oldSource != source.Canonical(cfg.Source) || oldChannel != cfg.Channel {
+		cfg.ExpectCommit = ""
+	}
+	if s.expectCommit != "" {
+		if !source.ValidReleaseTag(cfg.Channel) {
+			return cfg, exit.Usagef("setup: --expect-commit needs an exact release; run livery setup%s --channel vX.Y.Z --expect-commit <commit>", projectArg(s.env))
+		}
+		cfg.ExpectCommit = s.expectCommit
 	}
 	if s.harnesses.set {
 		cfg.Harnesses = s.harnesses.values

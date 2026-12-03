@@ -105,7 +105,7 @@ func TestTeamsSkipsDotFolders(t *testing.T) {
 	f := fixture()
 	f["teams/.git/x.txt"] = "x"
 	src := enginetest.Source(t, f, "v0.1.0")
-	teams, _, err := Teams(nil, enginetest.Env(t), src, "stable")
+	teams, err := Teams(nil, enginetest.Env(t), cfgFor(src), lock.Lock{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestPreparePersonalNotDirectory(t *testing.T) {
 
 func TestPrepareReadErrorsNameNextCommand(t *testing.T) {
 	t.Parallel()
-	// The personal layer cannot be read: its parent is a file.
+	// The config directory is a file, so the lock cannot be read before verifying the release.
 	src := enginetest.Source(t, fixture(), "v0.1.0")
 	env := enginetest.Env(t)
 	if err := os.MkdirAll(filepath.Dir(paths.ConfigDir(env)), 0o755); err != nil {
@@ -273,8 +273,8 @@ func TestPrepareReadErrorsNameNextCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := Prepare(nil, env, "test", cfgFor(src))
-	if err == nil || !strings.Contains(err.Error(), "cannot read") || !strings.Contains(err.Error(), "livery update") {
-		t.Errorf("personal layer: err = %v", err)
+	if err == nil || !strings.Contains(err.Error(), paths.LockFile(env)) || !strings.Contains(err.Error(), "livery doctor") {
+		t.Errorf("lock: err = %v", err)
 	}
 
 	// teams in the shared repository is a file, not a directory.

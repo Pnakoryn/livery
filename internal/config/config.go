@@ -1,4 +1,4 @@
-// Package config is livery's per-scope config file: source, channel, teams, harnesses.
+// Package config is livery's per-scope config file.
 package config
 
 import (
@@ -20,17 +20,18 @@ import (
 
 // Config holds the choices livery keeps per machine or project.
 type Config struct {
-	Source    string   `json:"source"`
-	Channel   string   `json:"channel"`
-	Teams     []string `json:"teams"`
-	Harnesses []string `json:"harnesses"`
+	Source       string   `json:"source"`
+	Channel      string   `json:"channel"`
+	ExpectCommit string   `json:"expectCommit,omitempty"`
+	Teams        []string `json:"teams"`
+	Harnesses    []string `json:"harnesses"`
 }
 
 // ValidTeam reports whether s is a valid team name: lowercase letters, digits and '-',
 // starting with a letter or digit.
 func ValidTeam(s string) bool { return content.ValidName(s) }
 
-var fields = []string{"source", "channel", "teams", "harnesses"}
+var fields = []string{"source", "channel", "expectCommit", "teams", "harnesses"}
 
 // Load reads the config at path. A missing file is found == false, not an error. setup is the
 // setup command the messages name ("livery setup", or with --project in a project).
@@ -124,6 +125,14 @@ func (c Config) JSON() ([]byte, error) {
 	return json.MarshalIndent(c, "", "  ")
 }
 
+// ValidateReleasePin checks the optional commit binding before fetching the source.
+func (c Config) ValidateReleasePin(path, setup string) error {
+	if c.ExpectCommit != "" && (!source.ValidCommit(c.ExpectCommit) || !source.ValidReleaseTag(c.Channel)) {
+		return exit.Usagef("%s: key \"expectCommit\" requires a full hexadecimal Git commit ID and an exact release tag in \"channel\"; fix the file or run `%s --channel vX.Y.Z --expect-commit <commit>`", path, setup)
+	}
+	return nil
+}
+
 // Validate checks the config; harnesses are the valid harness names.
 func (c Config) Validate(path string, harnesses []string, setup string) error {
 	if c.Source == "" {
@@ -134,6 +143,9 @@ func (c Config) Validate(path string, harnesses []string, setup string) error {
 	}
 	if !source.ValidChannel(c.Channel) {
 		return exit.Usagef("%s: key \"channel\" is %q; use stable, next, or a release tag vX.Y.Z", path, c.Channel)
+	}
+	if err := c.ValidateReleasePin(path, setup); err != nil {
+		return err
 	}
 	seen := map[string]bool{}
 	for _, t := range c.Teams {
