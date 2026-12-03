@@ -43,7 +43,11 @@ func doctorOffline(stdout io.Writer, env adapter.Env) error {
 		r.line("finding", "lock", path+" is missing or has no files inventory", "restore it from git, or run "+refresh+" and commit the install")
 		return r.finish()
 	}
-	r.line("ok", "lock", path, "")
+	if l.Partial {
+		r.line("finding", "lock", path+" records a partial install", "resolve the blockers, then run "+refresh+" --strict and commit the updated install")
+	} else {
+		r.line("ok", "lock", path, "")
+	}
 	var keys []adapter.EntryKeys
 	var formats []adapter.ListFormat
 	var jsoncPaths []string
@@ -54,14 +58,22 @@ func doctorOffline(stdout io.Writer, env adapter.Env) error {
 	}
 	findings, unknownModes := apply.VerifyProject(env.Project, l, keys, formats, jsoncPaths)
 	for _, finding := range findings {
-		r.line("finding", "drift", finding, "restore the committed content or run "+refresh)
+		r.line("finding", "drift", finding, "restore the committed file, including its executable bit, then run "+retry)
 	}
-	if unknownModes > 0 {
-		r.line("info", "verification limit", fmt.Sprintf("%s has no executable mode for %d owned file(s)", path, unknownModes),
-			"run "+refresh+" and commit the refreshed lock")
-	}
+	reportProjectModeCoverage(&r, path, unknownModes)
 	if len(findings) == 0 {
-		r.line("ok", "drift", "owned content matches the lock", "")
+		detail := "owned content matches the lock"
+		if unknownModes == 0 && len(l.Files) > 0 {
+			detail += "; recorded executable bits match"
+		}
+		r.line("ok", "drift", detail, "")
 	}
 	return r.finish()
+}
+
+func reportProjectModeCoverage(r *report, path string, unknownModes int) {
+	if unknownModes > 0 {
+		r.line("info", "verification limit", fmt.Sprintf("%s has no executable mode for %d owned file(s); their modes are unverified", path, unknownModes),
+			"run livery update --project and commit the refreshed lock")
+	}
 }

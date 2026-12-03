@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/Pnakoryn/livery/internal/adapter"
@@ -18,7 +20,7 @@ import (
 )
 
 // planCommand is the complete command that shows the full diff of cfg without a terminal.
-func planCommand(command string, cfg config.Config, env adapter.Env, adopt bool) string {
+func planCommand(command string, cfg config.Config, env adapter.Env, adopt, strict bool) string {
 	parts := []string{"livery", command}
 	if env.Project != "" {
 		parts = append(parts, "--project")
@@ -41,6 +43,9 @@ func planCommand(command string, cfg config.Config, env adapter.Env, adopt bool)
 	}
 	if adopt {
 		parts = append(parts, "--adopt")
+	}
+	if strict {
+		parts = append(parts, "--strict")
 	}
 	return strings.Join(append(parts, "--plan"), " ")
 }
@@ -67,7 +72,7 @@ type change struct {
 // with plan, the full diff and the plan line; without plan the diff of the items the user edited.
 // update and setup both call it. Without plan it takes the run lock (before the fetch) and the
 // caller releases it with change.release once applyChange returned.
-func prepareChange(f *engine.Fetcher, command string, cfg config.Config, plan, adopt bool, stdout io.Writer, env adapter.Env) (*change, error) {
+func prepareChange(f *engine.Fetcher, command string, cfg config.Config, plan, adopt, strict bool, stdout io.Writer, env adapter.Env) (*change, error) {
 	c := &change{cfg: cfg, release: func() {}}
 	if !plan {
 		release, err := takeRunLock(env, command)
@@ -77,12 +82,23 @@ func prepareChange(f *engine.Fetcher, command string, cfg config.Config, plan, a
 		c.release = release
 	}
 	var err error
-	c.p, err = engine.Prepare(f, env, version(), cfg, adopt)
+	if strict {
+		retry := "livery update" + projectArg(env) + " --strict"
+		switch {
+		case command == "setup":
+			retry = strings.TrimSuffix(planCommand(command, cfg, env, adopt, true), " --plan")
+		case adopt:
+			retry += " --adopt"
+		}
+		c.p, err = engine.PrepareStrict(f, env, version(), cfg, adopt, retry)
+	} else {
+		c.p, err = engine.Prepare(f, env, version(), cfg, adopt)
+	}
 	if err != nil {
 		c.release()
 		return nil, err
 	}
-	if err := c.report(command, plan, stdout); err != nil {
+	if err := c.report(command, plan, strict, stdout); err != nil {
 		c.release()
 		return nil, err
 	}
@@ -90,7 +106,7 @@ func prepareChange(f *engine.Fetcher, command string, cfg config.Config, plan, a
 }
 
 // report prints what prepareChange describes.
-func (c *change) report(command string, plan bool, stdout io.Writer) error {
+func (c *change) report(command string, plan, strict bool, stdout io.Writer) error {
 	p := c.p
 	tag := tagLabel(p.Resolved.Tag)
 	old := p.Result.Old
@@ -100,6 +116,23 @@ func (c *change) report(command string, plan bool, stdout io.Writer) error {
 		tag = old.Tag + " -> " + tag
 	}
 	_, _ = fmt.Fprintf(stdout, "livery %s: %s %s (%s)\n", command, p.Resolved.Source, tag, source.ShortCommit(p.Resolved.Commit))
+	var blockers []apply.Action
+	if strict {
+		blockers = p.Result.InstallBlockers()
+	}
+	count := len(blockers) + len(p.Result.PlanningErrors)
+	writePlanningErrors(stdout, p.Result.PlanningErrors)
+	if count > 0 && !plan {
+		blocked := p.Result
+		blocked.Actions = blockers
+		if len(blockers) > 0 {
+			apply.Report(stdout, blocked, false)
+		}
+		if err := apply.Diff(stdout, blocked); err != nil {
+			return err
+		}
+		return strictFinding(p.Result, count)
+	}
 	apply.Report(stdout, p.Result, !plan)
 	for _, n := range p.Notes {
 		_, _ = fmt.Fprintf(stdout, "note    %s\n", n)
@@ -114,6 +147,14 @@ func (c *change) report(command string, plan bool, stdout io.Writer) error {
 		if err := apply.Diff(stdout, p.Result); err != nil {
 			return err
 		}
+		if count > 0 {
+			drift := p.Result
+			drift.Actions = p.Result.InstallDrift()
+			if len(drift.Actions) > 0 {
+				apply.Report(stdout, drift, false)
+			}
+			return strictFinding(p.Result, count)
+		}
 		_, _ = fmt.Fprintln(stdout, planLine)
 		return nil
 	}
@@ -124,6 +165,29 @@ func (c *change) report(command string, plan bool, stdout io.Writer) error {
 		return apply.Diff(stdout, only)
 	}
 	return nil
+}
+
+func writePlanningErrors(stdout io.Writer, errs []error) {
+	messages := make([]string, 0, len(errs))
+	for _, err := range errs {
+		messages = append(messages, err.Error())
+	}
+	slices.Sort(messages)
+	for _, message := range messages {
+		_, _ = fmt.Fprintln(stdout, "blocked "+message)
+	}
+}
+
+func strictFinding(result apply.Result, count int) error {
+	code := exit.Finding
+	for _, err := range result.PlanningErrors {
+		var e *exit.Error
+		if errors.As(err, &e) {
+			code = max(code, e.Code)
+		}
+	}
+	message := fmt.Sprintf("--strict: %d blocker(s), no install changes applied; resolve the paths above, then rerun %s", count, result.UpdateCmd())
+	return &exit.Error{Code: code, Message: message}
 }
 
 // applyChange applies c and writes the lock, then prints the way back to a newer release, one
@@ -253,6 +317,8 @@ func recordPartial(lockPath string, old, now lock.Lock, runErr error, next strin
 	}
 	return runErr
 }
+
+const strictHelp = "stop before installing if local edits or conflicting destinations block the change"
 
 const adoptionHelp = "take ownership of matching files and settings for this run; uninstall can remove them"
 

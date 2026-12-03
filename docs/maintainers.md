@@ -244,18 +244,18 @@ for scope in machine project; do (
   assert_personal() {
     jq -e '.mcpServers["ci-personal"] == {"type":"stdio","command":"true","args":[]}' "$settings"
   }
-  setup=("$livery" setup "${flags[@]}" --source "$bundle"
+  setup=("$livery" setup "${flags[@]}" --strict --source "$bundle"
          --harness claude --harness kiro --harness opencode --team "")
   if [[ -n "${PREVIOUS_TAG:-}" ]]; then
     previous=$(git -C "$bundle" rev-parse --verify "refs/tags/${PREVIOUS_TAG}^{commit}")
     test "$previous" != "$candidate"
     "${setup[@]}" --channel "$PREVIOUS_TAG" --expect-commit "$previous"
-    jq -e --arg commit "$previous" '.commit == $commit' "$lock"
+    jq -e --arg commit "$previous" '.commit == $commit and .partial != true' "$lock"
     assert_personal
   fi
 
   "${setup[@]}" --channel "$CANDIDATE_TAG" --expect-commit "$candidate"
-  jq -e --arg commit "$candidate" '.commit == $commit' "$lock"
+  jq -e --arg commit "$candidate" '.commit == $commit and .partial != true' "$lock"
   assert_personal
   if [[ "$scope" == project ]]; then
     "$livery" doctor --project --offline

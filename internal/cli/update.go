@@ -12,10 +12,11 @@ import (
 	"github.com/Pnakoryn/livery/internal/paths"
 )
 
-// update implements `livery update [--plan] [--adopt]`. It never prompts.
+// update implements `livery update [--plan] [--adopt] [--strict]`. It never prompts.
 func update(args []string, stdout io.Writer, env adapter.Env) error {
 	fs := flag.NewFlagSet("update", flag.ContinueOnError)
 	plan := fs.Bool("plan", false, "show the change and write nothing")
+	strict := fs.Bool("strict", false, strictHelp)
 	adopt := fs.Bool("adopt", false, adoptionHelp)
 	project := projectFlag(fs, "work on the project around the working directory")
 	if err := parseFlags("update", fs, args); err != nil {
@@ -40,7 +41,7 @@ func update(args []string, stdout io.Writer, env adapter.Env) error {
 	if err := cfg.Validate(path, engine.Names(), "livery setup"+projectArg(env)); err != nil {
 		return err
 	}
-	c, err := prepareChange(&engine.Fetcher{Retry: "livery update" + projectArg(env)}, "update", cfg, *plan, *adopt, stdout, env)
+	c, err := prepareChange(&engine.Fetcher{Retry: "livery update" + projectArg(env)}, "update", cfg, *plan, *adopt, *strict, stdout, env)
 	if err != nil || *plan {
 		return err
 	}

@@ -114,6 +114,7 @@ func partialLock(r Result, completed []Action) lock.Lock {
 		l = r.Lock
 		l.Files, l.Merged, l.Executable = nil, nil, nil
 	}
+	l.Partial = true
 	scope := r.Scope()
 	files := map[string]string{}
 	executable := maps.Clone(l.Executable)
@@ -219,7 +220,7 @@ func sameFile(a Action, r Result) error {
 	return nil
 }
 
-// sameFileTarget checks the original file content and, for adoption, its executable bit.
+// sameFileTarget checks the original file content and executable bit.
 func sameFileTarget(a Action, r Result) (bool, error) {
 	disk, present, blocked, mode, err := readFile(a.Path, r.linkRoots(), r.bound())
 	switch {
@@ -227,12 +228,10 @@ func sameFileTarget(a Action, r Result) (bool, error) {
 		return false, err
 	case blocked:
 		return false, nil
-	case a.Op == Adopt:
-		return present && bytes.Equal(disk, a.Old) && isExecutable(mode, r.Project != "") == a.Exec, nil
 	case a.Old == nil:
 		return !present, nil
 	default:
-		return present && bytes.Equal(disk, a.Old), nil
+		return present && bytes.Equal(disk, a.Old) && isExecutable(mode, r.Project != "") == a.oldExec, nil
 	}
 }
 
@@ -244,7 +243,7 @@ func changedTargets(r Result) ([]string, error) {
 	for _, a := range r.Actions {
 		var same bool
 		switch {
-		case a.Op == Write || a.Op == Remove || (a.Op == Adopt && a.Key == ""):
+		case a.Op == Write || a.Op == Remove || (a.Key == "" && (a.Op == Adopt || (a.Op == Unchanged && r.Project != ""))):
 			if a.afterRemove {
 				// Blocked until this run's removals: checked right before its own write.
 				continue

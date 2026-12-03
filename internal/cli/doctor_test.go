@@ -208,7 +208,7 @@ func newerLock(t *testing.T, path string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b2 := regexp.MustCompile(`"schema": [0-9]+`).ReplaceAll(b, []byte(`"schema": 4`))
+	b2 := regexp.MustCompile(`"schema": [0-9]+`).ReplaceAll(b, []byte(`"schema": 5`))
 	if bytes.Equal(b, b2) {
 		t.Fatalf("no schema key in %s", b)
 	}
@@ -223,7 +223,7 @@ func checkNewerLock(t *testing.T, lockPath string, before []byte, run func(cmd s
 	for _, cmd := range []string{"update", "doctor", "uninstall"} {
 		code, out, errs := run(cmd)
 		all := out + errs
-		if code != 1 || !strings.Contains(all, "lock schema 4") || !strings.Contains(all, "upgrade livery") ||
+		if code != 1 || !strings.Contains(all, "lock schema 5") || !strings.Contains(all, "upgrade livery") ||
 			strings.Contains(all, "remove") || strings.Contains(all, "restore") {
 			t.Errorf("%s: exit %d: %s", cmd, code, all)
 		}

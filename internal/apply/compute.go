@@ -2,6 +2,7 @@ package apply
 
 import (
 	"path/filepath"
+	"slices"
 	"sort"
 
 	"github.com/Pnakoryn/livery/internal/adapter"
@@ -24,6 +25,9 @@ const (
 	KeptYours       Op = "kept, yours"
 	Edited          Op = "edited by you"
 	LeftEdited      Op = "left, edited by you"
+	MissingEntry    Op = "missing or modified"
+	MissingOwned    Op = "missing"
+	ModeDrift       Op = "executable bit modified"
 	SetEntry        Op = "set"
 	UnsetEntry      Op = "unset"
 )
@@ -40,6 +44,9 @@ type Action struct {
 	Old, New []byte
 	Exec     bool
 	Origin   string
+	// ModeChanged identifies a local change to a recorded executable bit.
+	ModeChanged bool
+	oldExec     bool
 	// Sum is the checksum the lock records for a non-list entry: the one of the wanted value,
 	// which New may extend with keys the entry already had that livery does not own.
 	Sum string
@@ -72,9 +79,13 @@ type Result struct {
 	Project string
 	// Command is the livery command the run is, named by hints that retry it ("uninstall");
 	// empty means "update".
-	Command    string
-	adopt      bool
-	jsoncPaths map[string]bool
+	Command string
+	// PlanningErrors are destination errors collected during strict preflight.
+	PlanningErrors []error
+	adopt          bool
+	strictRetry    string
+	drift          []Action
+	jsoncPaths     map[string]bool
 }
 
 // ProjectArg is " --project" when project is a project root, else "": the suffix of a hint that
@@ -89,6 +100,9 @@ func ProjectArg(project string) string {
 // UpdateCmd is the command a hint names to retry the run: "livery update" (or "livery" and
 // Command), with --project in project scope.
 func (r Result) UpdateCmd() string {
+	if r.strictRetry != "" {
+		return r.strictRetry
+	}
 	c := r.Command
 	if c == "" {
 		c = "update"
@@ -131,6 +145,61 @@ func (r Result) Blocked() []Action {
 	return out
 }
 
+// InstallBlockers returns conflicting destinations and owned content that prevents a complete install.
+func (r Result) InstallBlockers() []Action {
+	out := r.InstallDrift()
+	for _, a := range r.Actions {
+		// Strict preflight already reports this edit as executable bit drift.
+		if r.strictRetry != "" && a.ModeChanged {
+			continue
+		}
+		if skipsInstallChange(a) {
+			out = append(out, a)
+		}
+	}
+	sortActions(out)
+	return out
+}
+
+// InstallDrift reports strict findings that are separate from the planned actions.
+func (r Result) InstallDrift() []Action {
+	out := append([]Action(nil), r.drift...)
+	for _, a := range r.Actions {
+		if a.Missing && a.Op != MissingEntry {
+			a.Op = missingOp(a.List)
+			out = append(out, a)
+		}
+	}
+	sortActions(out)
+	return out
+}
+
+func skipsInstallChange(a Action) bool {
+	return a.Op == Edited || a.Op == LeftEdited || a.Op == KeptYours || a.Op == MissingEntry
+}
+
+func missingOp(list bool) Op {
+	if list {
+		return MissingEntry
+	}
+	return MissingOwned
+}
+
+// collectPlanningError lets strict preflight inspect independent targets even when one
+// destination cannot be planned. Ordinary runs still return the first error.
+func (r *Result) collectPlanningError(err error) bool {
+	if err == nil || r.strictRetry == "" {
+		return false
+	}
+	for _, prev := range r.PlanningErrors {
+		if prev.Error() == err.Error() {
+			return true
+		}
+	}
+	r.PlanningErrors = append(r.PlanningErrors, err)
+	return true
+}
+
 // Changes reports whether executing r would change anything on disk or in the lock (an
 // adoption changes only the lock).
 func (r Result) Changes() bool {
@@ -149,7 +218,16 @@ func (r Result) Changes() bool {
 // nothing. command is "uninstall" or "" (update): the hints of errors found while computing
 // name it too. adopt allows matching unowned targets to enter the lock.
 func Compute(plans []adapter.Plan, old lock.Lock, meta lock.Lock, scope lock.Scope, command string, adopt bool) (Result, error) {
-	res := Result{Lock: meta, Old: old, Home: scope.Home, Project: scope.Project, Command: command, adopt: adopt}
+	return computePlan(plans, old, meta, scope, command, adopt, "")
+}
+
+// ComputeStrict collects destination errors so they can be reported with all other blockers.
+func ComputeStrict(plans []adapter.Plan, old, meta lock.Lock, scope lock.Scope, adopt bool, retry string) (Result, error) {
+	return computePlan(plans, old, meta, scope, "", adopt, retry)
+}
+
+func computePlan(plans []adapter.Plan, old, meta lock.Lock, scope lock.Scope, command string, adopt bool, retry string) (Result, error) {
+	res := Result{Lock: meta, Old: old, Home: scope.Home, Project: scope.Project, Command: command, adopt: adopt, strictRetry: retry}
 	res.Lock.Files = map[string]string{}
 	res.Lock.Merged = nil
 	res.Lock.Executable = nil
@@ -194,8 +272,17 @@ func Compute(plans []adapter.Plan, old lock.Lock, meta lock.Lock, scope lock.Sco
 	res.Actions = files
 	res.Actions = append(res.Actions, entries...)
 
-	sort.SliceStable(res.Actions, func(i, j int) bool {
-		a, b := res.Actions[i], res.Actions[j]
+	sortActions(res.Actions)
+	if command != "uninstall" {
+		res.Lock.Partial = slices.ContainsFunc(res.Actions, skipsInstallChange)
+	}
+	lock.SortMerged(res.Lock.Merged)
+	return res, nil
+}
+
+func sortActions(actions []Action) {
+	sort.SliceStable(actions, func(i, j int) bool {
+		a, b := actions[i], actions[j]
 		if a.Path != b.Path {
 			return a.Path < b.Path
 		}
@@ -207,8 +294,6 @@ func Compute(plans []adapter.Plan, old lock.Lock, meta lock.Lock, scope lock.Sco
 		}
 		return a.Name < b.Name
 	})
-	lock.SortMerged(res.Lock.Merged)
-	return res, nil
 }
 
 // key is the lock path of path; Compute has already refused paths Store rejects.

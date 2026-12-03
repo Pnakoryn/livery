@@ -132,6 +132,9 @@ func (d *doctorRun) checkLock() {
 		d.line("info", "lock", "nothing installed yet", "livery update"+projectArg(d.env))
 	default:
 		d.line("ok", "lock", lockPath, "")
+		if d.project() {
+			reportProjectModeCoverage(&d.report, lockPath, len(d.old.Files)-len(d.old.Executable))
+		}
 	}
 }
 
@@ -199,7 +202,7 @@ func (d *doctorRun) checkSource(cfg config.Config) (engine.Prepared, bool) {
 func (d *doctorRun) checkEdited(p engine.Prepared) {
 	n := 0
 	for _, a := range p.Result.Actions {
-		if a.Op != apply.Edited {
+		if a.Op != apply.Edited && !a.ModeChanged {
 			continue
 		}
 		del := "delete it"
@@ -210,7 +213,12 @@ func (d *doctorRun) checkEdited(p engine.Prepared) {
 		if d.project() {
 			fix = del + ", then livery update --project"
 		}
-		d.line("finding", "edited", d.subject(a), fix)
+		subject := d.subject(a)
+		if a.ModeChanged {
+			subject += ": executable bit modified"
+			fix = "restore the recorded mode or " + fix
+		}
+		d.line("finding", "edited", subject, fix)
 		n++
 	}
 	if n == 0 {
@@ -239,7 +247,9 @@ func (d *doctorRun) checkMissing(p engine.Prepared) {
 		return
 	}
 	for _, a := range p.Result.Actions {
-		if a.Missing {
+		if a.Op == apply.MissingEntry {
+			d.line("finding", "missing or modified", d.subject(a), "restore the recorded list element, then run livery update --project --strict")
+		} else if a.Missing {
 			d.line("finding", "missing", d.subject(a), "livery update --project")
 		}
 	}

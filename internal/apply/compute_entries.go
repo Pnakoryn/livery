@@ -131,6 +131,9 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 		if id.list {
 			a, err := computeItem(id, e, owned, onDisk, record, res.adopt)
 			if err != nil {
+				if res.collectPlanningError(err) {
+					continue
+				}
 				return nil, err
 			}
 			actions = append(actions, a)
@@ -143,6 +146,9 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 		a := Action{Path: id.path, Key: id.key, Name: id.name, New: e.Value, Origin: e.Origin}
 		disk, present, blocked, err := onDisk(id, 0)
 		if err != nil {
+			if res.collectPlanningError(err) {
+				continue
+			}
 			return nil, err
 		}
 		oldSum, isOwned := owned[id]
@@ -176,12 +182,28 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 		if _, ok := wanted[id]; ok {
 			continue
 		}
-		disk, present, blocked, err := onDisk(id, listKind(listFormats, id.path, id.key))
+		kind := listKind(listFormats, id.path, id.key)
+		disk, present, blocked, err := onDisk(id, kind)
 		if err != nil {
+			if res.collectPlanningError(err) {
+				continue
+			}
 			return nil, err
 		}
 		st := state{Blocked: blocked, Present: present, Owned: true}
 		switch {
+		case !present && !blocked:
+			a := Action{Path: id.path, Key: id.key, Name: id.name, List: id.list, Op: missingOp(id.list)}
+			switch {
+			case id.list && kind == adapter.ListObject && res.Command != "uninstall":
+				// An edited object has a different identity. Keep the old ownership
+				// record until it is restored so a retry still reports the drift.
+				record(id, oldSum)
+				actions = append(actions, a)
+			case res.strictRetry != "":
+				res.drift = append(res.drift, a)
+			}
+			continue
 		case present && id.list:
 			// An element has no value the user could have edited: present means it is still
 			// livery's to remove.
@@ -198,8 +220,26 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 		}
 	}
 
+	// A replacement registration in the same list could run alongside the edited
+	// registration. Defer those additions until the recorded state is restored.
+	blockedLists := map[entryObject]bool{}
+	for _, a := range actions {
+		if a.Op == MissingEntry && a.List {
+			blockedLists[entryObject{a.Path, a.Key}] = true
+		}
+	}
+	actions = slices.DeleteFunc(actions, func(a Action) bool {
+		if a.Op != SetEntry || !a.List || !blockedLists[entryObject{a.Path, a.Key}] {
+			return false
+		}
+		delete(merged[mkey{key(scope, a.Path), a.Key, true}], a.Name)
+		return true
+	})
+
 	for k, entries := range merged {
-		res.Lock.Merged = append(res.Lock.Merged, lock.Merged{Path: k.path, Key: k.key, List: k.list, Entries: entries})
+		if len(entries) > 0 {
+			res.Lock.Merged = append(res.Lock.Merged, lock.Merged{Path: k.path, Key: k.key, List: k.list, Entries: entries})
+		}
 	}
 	return actions, nil
 }
@@ -277,6 +317,13 @@ func computeItem(id entryID, e adapter.Entry, owned map[entryID]string,
 	d := decide(true, st, adopt)
 	a.Op, _ = d.op(SetEntry, UnsetEntry)
 	a.Missing = !present && !blocked && isOwned
+	if a.Missing && elementKind(a.New) == adapter.ListObject {
+		// A replacement hook may still be present under a different identity.
+		// Keep the recorded hook absent until the user can reconcile the list.
+		a.Op = MissingEntry
+		record(id, sum)
+		return a, nil
+	}
 	if s, ok := d.sum(sum, sum); ok {
 		record(id, s)
 	}
