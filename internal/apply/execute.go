@@ -294,14 +294,18 @@ func readDoc(path string, roots []string, home string) *Doc {
 }
 
 // sameEntry reports whether the entry of a in d is what Compute saw: absent when a.Old is nil,
-// else the same lock.SumJSON. For a list element only its presence counts.
+// else the same lock.SumJSON. List elements are matched by name and JSON type.
 func sameEntry(d *Doc, a Action) bool {
 	if d == nil {
 		return false
 	}
 	if a.List {
-		present, err := d.hasItem(a.Key, a.Name)
-		return err == nil && present == (a.Old != nil)
+		value := a.Old
+		if value == nil {
+			value = a.New
+		}
+		got, err := d.listElement(a.Key, a.Name, elementKind(value))
+		return err == nil && (got != nil) == (a.Old != nil)
 	}
 	entries, err := d.Entries(a.Key)
 	if err != nil {
@@ -396,7 +400,7 @@ func mutateDoc(d *Doc, actions []Action) (empty bool, err error) {
 			continue
 		case a.List:
 			unset[a.Key] = true
-			err = d.RemoveItem(a.Key, a.Name)
+			err = d.removeElem(a.Key, a.Name, elementKind(a.Old))
 		default:
 			if _, ok := unset[a.Key]; !ok {
 				unset[a.Key] = false

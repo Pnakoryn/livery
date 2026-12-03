@@ -149,3 +149,36 @@ func TestListWithANumberIsFinding(t *testing.T) {
 	_, err := d.Items("l")
 	assertFinding(t, err)
 }
+
+func TestObjectElementDoesNotOwnIdenticalString(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".h", "settings.json")
+	lookalike := string(listValue(canonical(t, guardGroup)))
+	original := `{"hooks":{"PreToolUse":[` + lookalike + `]}}`
+	put(t, path, original)
+	format := adapter.ListFormat{Path: path, Key: "hooks.", Kind: adapter.ListObject}
+	plans := entryPlan(home, guardEntry(path))
+	plans[0].ListFormats = []adapter.ListFormat{format}
+
+	res := run(t, plans, lock.Lock{}, home)
+	if got := report(res, home); !strings.HasPrefix(got, "set ") {
+		t.Fatalf("install report %q", got)
+	}
+	if next := run(t, plans, res.Lock, home); next.Changes() {
+		t.Fatalf("second install changed the list: %s", report(next, home))
+	}
+	uninstall := entryPlan(home)
+	uninstall[0].ListFormats = []adapter.ListFormat{format}
+	run(t, uninstall, res.Lock, home)
+	data, err := os.ReadFile(path)
+	if err != nil || compactJSON(t, data) != original {
+		t.Fatalf("uninstall should leave the unowned string: %s (%v)", data, err)
+	}
+
+	// If only the lookalike remains, uninstall must leave it alone.
+	run(t, uninstall, res.Lock, home)
+	data, err = os.ReadFile(path)
+	if err != nil || compactJSON(t, data) != original {
+		t.Fatalf("uninstall with a missing owned object changed the string: %s (%v)", data, err)
+	}
+}

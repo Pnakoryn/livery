@@ -11,7 +11,7 @@ import (
 
 // VerifyProject compares a validated project lock against the working tree. It returns
 // all drift and the number of files whose executable bit is absent from the lock.
-func VerifyProject(project string, l lock.Lock, entryKeys []adapter.EntryKeys) (findings []string, unknownModes int) {
+func VerifyProject(project string, l lock.Lock, entryKeys []adapter.EntryKeys, formats []adapter.ListFormat) (findings []string, unknownModes int) {
 	scope := lock.Scope{Project: project}
 	read := func(p string) ([]byte, bool, bool) {
 		path := scope.Load(p)
@@ -19,7 +19,7 @@ func VerifyProject(project string, l lock.Lock, entryKeys []adapter.EntryKeys) (
 			findings = append(findings, fmt.Sprintf("%s: symbolic link at %s", p, scope.Show(link)))
 			return nil, false, false
 		}
-		data, present, blocked, executable, err := readFile(path, nil, project)
+		data, present, blocked, mode, err := readFile(path, nil, project)
 		switch {
 		case err != nil:
 			findings = append(findings, err.Error())
@@ -28,7 +28,7 @@ func VerifyProject(project string, l lock.Lock, entryKeys []adapter.EntryKeys) (
 		case !present:
 			findings = append(findings, p+": missing")
 		default:
-			return data, executable, true
+			return data, mode&projectExecBit != 0, true
 		}
 		return nil, false, false
 	}
@@ -68,22 +68,26 @@ func VerifyProject(project string, l lock.Lock, entryKeys []adapter.EntryKeys) (
 			docs[m.Path] = d
 		}
 		if d != nil {
-			findings = append(findings, verifyEntries(d, m, keys[entryObject{scope.Load(m.Path), m.Key}])...)
+			path := scope.Load(m.Path)
+			findings = append(findings, verifyEntries(d, m, keys[entryObject{path, m.Key}], listKind(formats, path, m.Key))...)
 		}
 	}
 	return findings, unknownModes
 }
 
-func verifyEntries(d *Doc, m lock.Merged, keys []string) []string {
+func verifyEntries(d *Doc, m lock.Merged, keys []string, kind adapter.ListKind) []string {
 	var findings []string
 	var entries map[string]string
 	if m.List {
-		items, err := d.Items(m.Key)
+		raw, items, _, err := d.list(m.Key)
 		if err != nil {
 			return []string{err.Error()}
 		}
 		entries = make(map[string]string, len(items))
-		for _, name := range items {
+		for i, name := range items {
+			if kind != 0 && elementKind(raw[i]) != kind {
+				continue
+			}
 			// A list element is identified by its text or canonical object. An edit
 			// removes that identity, so it is indistinguishable from a deletion.
 			entries[name] = lock.Sum([]byte(name))

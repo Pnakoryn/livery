@@ -5,12 +5,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/Pnakoryn/livery/internal/adapter"
 )
+
+func (c claude) ListFormats(env adapter.Env) []adapter.ListFormat {
+	file := filepath.Join(c.Root(env), "settings.json")
+	return []adapter.ListFormat{
+		{Path: file, Key: "permissions.deny", Kind: adapter.ListString},
+		{Path: file, Key: "hooks.", Kind: adapter.ListObject},
+	}
+}
 
 // isSettings reports whether the native file name (below claude/) is settings/<name>.json.
 func isSettings(name string) bool {

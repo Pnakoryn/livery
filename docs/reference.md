@@ -32,8 +32,8 @@ One name per thing, in the docs, the help and the messages.
 | `doctor` | one line per check, exit 1 on a finding. Use `--project --offline` to verify the committed install from the lock without fetching the source |
 | `version` | print the version |
 
-`livery doctor --project --offline` checks owned file contents and executable bits, owned
-fields of JSON map entries, and list membership. A modified list element appears as missing
+`livery doctor --project --offline` checks owned file contents and the owner execute bit
+tracked by Git, owned fields of JSON map entries, and list membership. A modified list element appears as missing
 or modified because its value identifies it. The check uses the lock in the working tree as
 its baseline. With older locks it reports any files whose executable mode cannot be verified.
 Use `livery update --project` to record the modes, then commit the updated lock.

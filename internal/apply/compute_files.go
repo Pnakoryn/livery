@@ -46,6 +46,9 @@ func wantedFiles(plans []adapter.Plan, personal bool) (map[string]adapter.File, 
 	return wanted, order, nil
 }
 
+// Git records the owner executable bit in project checkouts.
+const projectExecBit = 0o100
+
 func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Result) ([]Action, error) {
 	wanted, order, err := wantedFiles(plans, scope.Project == "")
 	if err != nil {
@@ -64,7 +67,7 @@ func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Re
 		f := wanted[path]
 		a := Action{Path: path, New: f.Data, Exec: f.Exec, Origin: f.Origin}
 		newSum := lock.Sum(f.Data)
-		disk, present, blocked, isExec, err := readFile(path, res.linkRoots(), res.bound())
+		disk, present, blocked, mode, err := readFile(path, res.linkRoots(), res.bound())
 		if err != nil {
 			return nil, err
 		}
@@ -80,7 +83,11 @@ func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Re
 			st.MatchesWanted = diskSum == newSum
 			st.MatchesRecorded = isOwned && diskSum == oldSum
 		}
-		modeOnly := st.MatchesWanted && isExec != f.Exec
+		executeMask := fs.FileMode(0o111)
+		if scope.Project != "" {
+			executeMask = projectExecBit
+		}
+		modeOnly := st.MatchesWanted && (mode&executeMask != 0) != f.Exec
 		if modeOnly && !isOwned {
 			// Same bytes, other executable bit, not livery's: it is not the wanted file, and
 			// livery does not change a file it does not own.
@@ -240,24 +247,24 @@ func linkedElement(path string, roots []string, bound string) string {
 // is a directory, or it or a path element linkedElement checks is a symbolic link, or a parent
 // is not a directory, so livery writes no file there. A link is never followed: its target may
 // be anywhere on the machine.
-func readFile(path string, roots []string, bound string) (data []byte, present, blocked, isExec bool, err error) {
+func readFile(path string, roots []string, bound string) (data []byte, present, blocked bool, mode fs.FileMode, err error) {
 	if linkedElement(path, roots, bound) != "" {
-		return nil, false, true, false, nil
+		return nil, false, true, 0, nil
 	}
 	fi, err := os.Lstat(path)
 	switch {
 	case errors.Is(err, syscall.ENOTDIR):
-		return nil, false, true, false, nil
+		return nil, false, true, 0, nil
 	case errors.Is(err, fs.ErrNotExist):
-		return nil, false, false, false, nil
+		return nil, false, false, 0, nil
 	case err != nil:
-		return nil, false, false, false, exit.Environmentf("%s: cannot read: %v; check its permissions, then run livery again", path, err)
+		return nil, false, false, 0, exit.Environmentf("%s: cannot read: %v; check its permissions, then run livery again", path, err)
 	case !fi.Mode().IsRegular():
-		return nil, false, true, false, nil
+		return nil, false, true, 0, nil
 	}
 	data, err = os.ReadFile(path)
 	if err != nil {
-		return nil, false, false, false, exit.Environmentf("%s: cannot read: %v; check its permissions, then run livery again", path, err)
+		return nil, false, false, 0, exit.Environmentf("%s: cannot read: %v; check its permissions, then run livery again", path, err)
 	}
-	return data, true, false, fi.Mode()&0o111 != 0, nil
+	return data, true, false, fi.Mode(), nil
 }

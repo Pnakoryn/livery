@@ -12,9 +12,10 @@ import (
 
 func TestJourneyProjectOffline(t *testing.T) {
 	j := newJourney(t)
+	const group = `{"hooks":[{"command":"guard.sh","onFailure":"block","type":"command"}],"matcher":"Bash"}`
 	commit(t, j.src, "v0.2.0", func() {
 		writeFile(t, filepath.Join(j.src, "base/claude/settings/guard.json"),
-			`{"permissions":{"deny":["Read(./.env)"]}}`)
+			`{"permissions":{"deny":["Read(./.env)"]},"hooks":{"PreToolUse":[`+group+`]}}`)
 	})
 	project := t.TempDir()
 	git(t, project, "init", "-q", "-b", "main")
@@ -130,14 +131,23 @@ func TestJourneyProjectOffline(t *testing.T) {
 	})
 	writeFile(t, p("opencode.jsonc"), `{}`)
 	settings := p(".claude/settings.json")
-	writeFile(t, settings, `{"permissions":{"deny":["Read(./mine)","Read(./.env)"]}}`)
+	quotedGroup, err := json.Marshal(group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withDeny := `{"permissions":{"deny":["Read(./mine)","Read(./.env)"]},"hooks":{"PreToolUse":[`
+	writeFile(t, settings, withDeny+group+","+string(quotedGroup)+`]}}`)
 	local.expect(0, args...)
+	writeFile(t, settings, withDeny+string(quotedGroup)+`]}}`)
+	out, _ = local.expect(1, args...)
+	local.has(out, ".claude/settings.json hooks.PreToolUse["+group+"]: missing or modified")
+	writeFile(t, settings, withDeny+group+`]}}`)
 
 	const instruction = ".claude/rules/go.md"
 	const script = ".claude/skills/review/scripts/check.sh"
 	remove(p(instruction))
 	writeFile(t, p(".claude/rules/commits.md"), "edited")
-	chmod(p(script), 0o644)
+	chmod(p(script), 0o655) // Clear only the owner executable bit, which Git tracks.
 	updateDoc(mcpPath, func(doc map[string]any) {
 		servers := doc["mcpServers"].(map[string]any)
 		servers["docs"].(map[string]any)["url"] = "https://changed.example"
