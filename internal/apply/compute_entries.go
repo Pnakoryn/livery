@@ -129,7 +129,7 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 			}
 		}
 		if id.list {
-			a, err := computeItem(id, e, owned, onDisk, record)
+			a, err := computeItem(id, e, owned, onDisk, record, res.adopt)
 			if err != nil {
 				return nil, err
 			}
@@ -158,7 +158,7 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 			st.MatchesWanted = sum == newSum
 			st.MatchesRecorded = isOwned && sum == oldSum
 		}
-		d := decide(true, st)
+		d := decide(true, st, res.adopt)
 		a.Op, _ = d.op(SetEntry, UnsetEntry)
 		a.Sum = newSum
 		if a.Op == SetEntry && len(extra) > 0 {
@@ -192,7 +192,7 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 			}
 			st.MatchesRecorded = sum == oldSum
 		}
-		if op, ok := decide(false, st).op(SetEntry, UnsetEntry); ok {
+		if op, ok := decide(false, st, false).op(SetEntry, UnsetEntry); ok {
 			actions = append(actions, Action{Path: id.path, Key: id.key, Name: id.name, List: id.list, Old: disk, Op: op})
 		}
 	}
@@ -254,10 +254,9 @@ func withExtra(want json.RawMessage, extra []member) json.RawMessage {
 }
 
 // computeItem decides on one wanted list element. Absent: add it (again, when livery owned it
-// and it is gone). Present and owned: nothing. Present and not owned: adopted into the lock
-// (the file is not written), so uninstall removes it. A linked config file (blocked) is kept.
+// and it is gone). A present unowned element enters the lock only with consent.
 func computeItem(id entryID, e adapter.Entry, owned map[entryID]string,
-	onDisk func(entryID, adapter.ListKind) (json.RawMessage, bool, bool, error), record func(entryID, string),
+	onDisk func(entryID, adapter.ListKind) (json.RawMessage, bool, bool, error), record func(entryID, string), adopt bool,
 ) (Action, error) {
 	a := Action{Path: id.path, Key: id.key, Name: id.name, List: true, New: listValue(id.name), Origin: e.Origin}
 	if len(e.Value) > 0 {
@@ -274,7 +273,7 @@ func computeItem(id entryID, e adapter.Entry, owned map[entryID]string,
 	if present {
 		a.Old = disk
 	}
-	d := decide(true, st)
+	d := decide(true, st, adopt)
 	a.Op, _ = d.op(SetEntry, UnsetEntry)
 	a.Missing = !present && !blocked && isOwned
 	if s, ok := d.sum(sum, sum); ok {

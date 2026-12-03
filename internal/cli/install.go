@@ -18,7 +18,7 @@ import (
 )
 
 // planCommand is the complete command that shows the full diff of cfg without a terminal.
-func planCommand(command string, cfg config.Config, env adapter.Env) string {
+func planCommand(command string, cfg config.Config, env adapter.Env, adopt bool) string {
 	parts := []string{"livery", command}
 	if env.Project != "" {
 		parts = append(parts, "--project")
@@ -38,6 +38,9 @@ func planCommand(command string, cfg config.Config, env adapter.Env) string {
 	}
 	for _, t := range cfg.Teams {
 		parts = append(parts, "--team", argQuote(t))
+	}
+	if adopt {
+		parts = append(parts, "--adopt")
 	}
 	return strings.Join(append(parts, "--plan"), " ")
 }
@@ -64,7 +67,7 @@ type change struct {
 // with plan, the full diff and the plan line; without plan the diff of the items the user edited.
 // update and setup both call it. Without plan it takes the run lock (before the fetch) and the
 // caller releases it with change.release once applyChange returned.
-func prepareChange(f *engine.Fetcher, command string, cfg config.Config, plan bool, stdout io.Writer, env adapter.Env) (*change, error) {
+func prepareChange(f *engine.Fetcher, command string, cfg config.Config, plan, adopt bool, stdout io.Writer, env adapter.Env) (*change, error) {
 	c := &change{cfg: cfg, release: func() {}}
 	if !plan {
 		release, err := takeRunLock(env, command)
@@ -74,7 +77,7 @@ func prepareChange(f *engine.Fetcher, command string, cfg config.Config, plan bo
 		c.release = release
 	}
 	var err error
-	c.p, err = engine.Prepare(f, env, version(), cfg)
+	c.p, err = engine.Prepare(f, env, version(), cfg, adopt)
 	if err != nil {
 		c.release()
 		return nil, err
@@ -250,6 +253,8 @@ func recordPartial(lockPath string, old, now lock.Lock, runErr error, next strin
 	}
 	return runErr
 }
+
+const adoptionHelp = "take ownership of matching files and settings for this run; uninstall can remove them"
 
 // planLine is the last line of a --plan run.
 const planLine = "plan    nothing was written; run the same command without --plan to apply"

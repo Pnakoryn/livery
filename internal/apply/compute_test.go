@@ -52,7 +52,7 @@ func snapshot(t *testing.T, dir string) string {
 func compute(t *testing.T, plans []adapter.Plan, old lock.Lock, home string) (Result, error) {
 	t.Helper()
 	before := snapshot(t, home)
-	res, err := Compute(plans, old, lock.Lock{Livery: "0.1.0", Source: "s", Commit: "c0ffee"}, lock.Scope{Home: home}, "")
+	res, err := Compute(plans, old, lock.Lock{Livery: "0.1.0", Source: "s", Commit: "c0ffee"}, lock.Scope{Home: home}, "", true)
 	if after := snapshot(t, home); after != before {
 		t.Fatalf("Compute changed the disk:\nbefore:\n%s\nafter:\n%s", before, after)
 	}

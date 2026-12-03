@@ -35,7 +35,7 @@ func TestPrepareProjectNoPersonal(t *testing.T) {
 		return false
 	}
 
-	machine, err := Prepare(nil, env, "test", cfgFor(src))
+	machine, err := Prepare(nil, env, "test", cfgFor(src), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestPrepareProjectNoPersonal(t *testing.T) {
 	}
 
 	env.Project = project
-	p, err := Prepare(nil, env, "test", cfgFor(src))
+	p, err := Prepare(nil, env, "test", cfgFor(src), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestPrepareProjectNoPersonal(t *testing.T) {
 			t.Errorf("lock path %q is not relative to the project", f)
 		}
 	}
-	again, err := Prepare(nil, env, "test", cfgFor(src))
+	again, err := Prepare(nil, env, "test", cfgFor(src), false)
 	if err != nil {
 		t.Fatal(err)
 	}

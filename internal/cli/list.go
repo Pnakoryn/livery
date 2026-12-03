@@ -142,7 +142,7 @@ func listInstalled(stdout io.Writer, env adapter.Env) error {
 		switch a.Op {
 		case apply.Edited:
 			set(a.Origin, "edited", 4)
-		case apply.KeptYours:
+		case apply.KeptYours, apply.EligibleToAdopt:
 			set(a.Origin, "kept, yours", 3)
 		case apply.Write, apply.SetEntry:
 			if a.Missing {
@@ -151,8 +151,6 @@ func listInstalled(stdout io.Writer, env adapter.Env) error {
 			} else {
 				set(a.Origin, "pending", 1)
 			}
-		case apply.Adopt:
-			set(a.Origin, "pending", 1)
 		}
 	}
 	// The name column is as wide as the longest name, so the columns after it line up.

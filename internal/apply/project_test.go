@@ -35,7 +35,7 @@ func TestProjectLockRelative(t *testing.T) {
 	scope := lock.Scope{Home: home, Project: project}
 	plans := harnessPlan(project)
 
-	res, err := Compute(plans, lock.Lock{}, projectMeta, scope, "")
+	res, err := Compute(plans, lock.Lock{}, projectMeta, scope, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestProjectLockRelative(t *testing.T) {
 		t.Errorf("merged = %+v", got.Merged)
 	}
 
-	again, err := Compute(plans, got, projectMeta, scope, "")
+	again, err := Compute(plans, got, projectMeta, scope, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestProjectLockRelative(t *testing.T) {
 	}
 
 	// Without the item, the owned file and entry are removed.
-	gone, err := Compute([]adapter.Plan{{Root: plans[0].Root}}, got, projectMeta, scope, "")
+	gone, err := Compute([]adapter.Plan{{Root: plans[0].Root}}, got, projectMeta, scope, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestProjectRefusesOutside(t *testing.T) {
 		{Files: []adapter.File{{Path: project, Data: []byte("x")}}},
 		{Entries: []adapter.Entry{{Path: filepath.Join(project, "..", "mcp.json"), Key: "k", Name: "n", Value: []byte("1")}}},
 	} {
-		_, err := Compute([]adapter.Plan{plan}, lock.Lock{}, projectMeta, scope, "")
+		_, err := Compute([]adapter.Plan{plan}, lock.Lock{}, projectMeta, scope, "", false)
 		var e *exit.Error
 		if !errors.As(err, &e) || e.Code != exit.Finding || !strings.Contains(err.Error(), "refusing to write outside the project") {
 			t.Errorf("plan %+v: err = %v, want exit 1 refusing to write outside the project", plan, err)
@@ -154,7 +154,7 @@ func TestProjectMessagesNoPersonalLayer(t *testing.T) {
 				{Path: path, Key: "k", Name: "n", Value: []byte(`{`), Origin: "team: one"},
 			}}}, exit.Usage},
 		} {
-			_, err := Compute(c.plans, lock.Lock{}, projectMeta, scope, "")
+			_, err := Compute(c.plans, lock.Lock{}, projectMeta, scope, "", false)
 			var e *exit.Error
 			if !errors.As(err, &e) || e.Code != c.code {
 				t.Fatalf("%s: err %v, want exit code %d", name, err, c.code)

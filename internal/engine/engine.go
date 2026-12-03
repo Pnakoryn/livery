@@ -279,7 +279,7 @@ func Teams(f *Fetcher, env adapter.Env, cfg config.Config, old lock.Lock) ([]str
 
 // Prepare resolves the source, builds the items and computes the change.
 // It writes nothing outside the cache directory. The first error stops the run.
-func Prepare(f *Fetcher, env adapter.Env, version string, cfg config.Config) (Prepared, error) {
+func Prepare(f *Fetcher, env adapter.Env, version string, cfg config.Config, adopt bool) (Prepared, error) {
 	p := Prepared{Config: cfg}
 	if cfg.Source == "" {
 		return p, exit.Usagef("no source in %s; run `livery setup`", paths.ConfigFile(env))
@@ -300,7 +300,7 @@ func Prepare(f *Fetcher, env adapter.Env, version string, cfg config.Config) (Pr
 	res := p.Resolved
 	meta := lock.Lock{Livery: version, Source: res.Source, Channel: res.Channel, Tag: res.Tag, Commit: res.Commit,
 		Teams: cfg.Teams, Harnesses: cfg.Harnesses}
-	p.Result, err = apply.Compute(plans, old, meta, lock.ScopeOf(env), "")
+	p.Result, err = apply.Compute(plans, old, meta, lock.ScopeOf(env), "", adopt)
 	return p, err
 }
 
@@ -386,7 +386,7 @@ func PrepareInstalled(env adapter.Env, version string, old lock.Lock) (Prepared,
 	}
 	meta := lock.Lock{Livery: version, Source: res.Source, Channel: res.Channel, Tag: res.Tag, Commit: res.Commit,
 		Teams: old.Teams, Harnesses: old.Harnesses}
-	p.Result, err = apply.Compute(plans, old, meta, lock.ScopeOf(env), "")
+	p.Result, err = apply.Compute(plans, old, meta, lock.ScopeOf(env), "", false)
 	return p, err
 }
 

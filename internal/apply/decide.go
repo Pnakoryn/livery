@@ -25,6 +25,7 @@ const (
 	actWrite                 // Write or SetEntry
 	actUnchanged             // Unchanged
 	actAdopt                 // Adopt
+	actEligible              // EligibleToAdopt
 	actKept                  // KeptYours
 	actEdited                // Edited
 	actRemove                // Remove or UnsetEntry
@@ -49,7 +50,7 @@ type decision struct {
 // decide maps what is known about one target to what to do with it and what to record. wanted
 // is whether the plans still want the target. It reads nothing; callers do the I/O, the messages,
 // Missing and the executable bit.
-func decide(wanted bool, st state) decision {
+func decide(wanted bool, st state, adopt bool) decision {
 	if !wanted {
 		switch {
 		case !st.Owned:
@@ -73,8 +74,10 @@ func decide(wanted bool, st state) decision {
 		return decision{actWrite, recordWanted}
 	case st.MatchesWanted && st.Owned:
 		return decision{actUnchanged, recordWanted}
-	case st.MatchesWanted:
+	case st.MatchesWanted && adopt:
 		return decision{actAdopt, recordWanted}
+	case st.MatchesWanted:
+		return decision{actEligible, recordNone}
 	case !st.Owned:
 		return decision{actKept, recordNone}
 	case st.MatchesRecorded:
@@ -94,6 +97,8 @@ func (d decision) op(write, remove Op) (op Op, ok bool) {
 		return Unchanged, true
 	case actAdopt:
 		return Adopt, true
+	case actEligible:
+		return EligibleToAdopt, true
 	case actKept:
 		return KeptYours, true
 	case actEdited:

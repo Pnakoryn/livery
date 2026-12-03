@@ -24,6 +24,7 @@ import (
 func Report(w io.Writer, r Result, applying bool) {
 	scope := lock.Scope{Home: r.Home, Project: r.Project}
 	n := 0
+	var eligible, adopting bool
 	for _, a := range r.Actions {
 		name := Target(scope.Show(a.Path), a)
 		var line string
@@ -34,6 +35,10 @@ func Report(w io.Writer, r Result, applying bool) {
 			line = "remove  " + name
 		case Adopt:
 			line = "adopt   " + name
+			adopting = true
+		case EligibleToAdopt:
+			line = "kept, yours: " + name + " (matches; eligible for --adopt)"
+			eligible = true
 		case SetEntry:
 			line = "set     " + name
 		case UnsetEntry:
@@ -61,6 +66,12 @@ func Report(w io.Writer, r Result, applying bool) {
 		}
 		_, _ = fmt.Fprintln(w, line)
 		n++
+	}
+	if eligible {
+		_, _ = fmt.Fprintln(w, "note    pass --adopt on setup or update to take ownership of matches; livery uninstall can remove adopted files and settings")
+	}
+	if adopting {
+		_, _ = fmt.Fprintln(w, "note    livery uninstall can remove adopted files and settings")
 	}
 	if n == 0 {
 		_, _ = fmt.Fprintln(w, "up to date")

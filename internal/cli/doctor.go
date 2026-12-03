@@ -179,7 +179,7 @@ func (d *doctorRun) checkSource(cfg config.Config) (engine.Prepared, bool) {
 	if !d.lockBad && d.hasLock {
 		d.line("ok", "installed", fmt.Sprintf("%s (%s)", tagLabel(d.old.Tag), source.ShortCommit(d.old.Commit)), "")
 	}
-	p, err := engine.Prepare(fetcher, d.env, version(), cfg)
+	p, err := engine.Prepare(fetcher, d.env, version(), cfg, false)
 	if err != nil {
 		// Not a source error: the message names its own fix. A bad lock is already a finding.
 		if errors.Is(err, engine.ErrPersonal) {

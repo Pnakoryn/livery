@@ -217,7 +217,7 @@ func TestListElementOfTheUserIsAdopted(t *testing.T) {
 	put(t, path, content)
 	plan := entryPlan(home, adapter.Entry{Path: path, Key: "instructions", Name: "~/x/*.md", List: true})
 	res := run(t, plan, lock.Lock{}, home)
-	if got := report(res, home); got != "adopt   ~/.h/app.json instructions[~/x/*.md]\n" {
+	if got := report(res, home); got != "adopt   ~/.h/app.json instructions[~/x/*.md]\nnote    livery uninstall can remove adopted files and settings\n" {
 		t.Errorf("report %q", got)
 	}
 	m := lockWith(t, res.Lock, "instructions")

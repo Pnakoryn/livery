@@ -95,7 +95,7 @@ func TestUpdateJourney(t *testing.T) {
 	if err := os.Remove(paths.LockFile(env)); err != nil {
 		t.Fatal(err)
 	}
-	code, out, errs = runUpdate(t, env)
+	code, out, errs = runUpdate(t, env, "--adopt")
 	if code != 0 || strings.Count(out, "adopt   ") != 3 || strings.Contains(out, "write   ") {
 		t.Fatalf("no lock: %d %q %q", code, out, errs)
 	}
@@ -252,10 +252,10 @@ func TestPrintsAdoptLine(t *testing.T) {
 			var code int
 			var out, errs string
 			if cmd == "setup" {
-				code, out, errs = runSetup(t, env, "", false, "--source", src)
+				code, out, errs = runSetup(t, env, "", false, "--source", src, "--adopt")
 			} else {
 				writeConfig(t, env, src)
-				code, out, errs = runUpdate(t, env)
+				code, out, errs = runUpdate(t, env, "--adopt")
 			}
 			if code != 0 {
 				t.Fatalf("exit %d: %s%s", code, out, errs)

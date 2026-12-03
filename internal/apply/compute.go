@@ -18,12 +18,14 @@ const (
 	Unchanged Op = "unchanged"
 	// Adopt takes a present, identical file or entry that livery did not own into the lock;
 	// nothing is written.
-	Adopt      Op = "adopt"
-	KeptYours  Op = "kept, yours"
-	Edited     Op = "edited by you"
-	LeftEdited Op = "left, edited by you"
-	SetEntry   Op = "set"
-	UnsetEntry Op = "unset"
+	Adopt Op = "adopt"
+	// EligibleToAdopt leaves an unowned match on disk and out of the lock.
+	EligibleToAdopt Op = "eligible to adopt"
+	KeptYours       Op = "kept, yours"
+	Edited          Op = "edited by you"
+	LeftEdited      Op = "left, edited by you"
+	SetEntry        Op = "set"
+	UnsetEntry      Op = "unset"
 )
 
 // Action is one decision for a file, or for an entry when Key and Name are set.
@@ -69,6 +71,7 @@ type Result struct {
 	// Command is the livery command the run is, named by hints that retry it ("uninstall");
 	// empty means "update".
 	Command string
+	adopt   bool
 }
 
 // ProjectArg is " --project" when project is a project root, else "": the suffix of a hint that
@@ -141,9 +144,9 @@ func (r Result) Changes() bool {
 // what the old lock says livery owns, and what is on disk. Lock paths go through scope. In
 // project scope a plan path outside the project is a Finding. It reads the disk and writes
 // nothing. command is "uninstall" or "" (update): the hints of errors found while computing
-// name it too.
-func Compute(plans []adapter.Plan, old lock.Lock, meta lock.Lock, scope lock.Scope, command string) (Result, error) {
-	res := Result{Lock: meta, Old: old, Home: scope.Home, Project: scope.Project, Command: command}
+// name it too. adopt allows matching unowned targets to enter the lock.
+func Compute(plans []adapter.Plan, old lock.Lock, meta lock.Lock, scope lock.Scope, command string, adopt bool) (Result, error) {
+	res := Result{Lock: meta, Old: old, Home: scope.Home, Project: scope.Project, Command: command, adopt: adopt}
 	res.Lock.Files = map[string]string{}
 	res.Lock.Merged = nil
 	res.Lock.Executable = nil

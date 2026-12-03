@@ -692,9 +692,10 @@ func reportImport(stdout io.Writer, o *importOpts, dir string, rd *importRead, c
 	_, _ = fmt.Fprintf(stdout, "  review and commit the folder (git -C %s init first if it is not a repository)\n", q)
 	_, _ = fmt.Fprintf(stdout, "  tag a release: git -C %s tag vX.Y.Z (and push it)\n", q)
 	if o.project {
-		_, _ = fmt.Fprintf(stdout, "  livery setup --project --source <the address your team clones the shared repository from>\n")
+		_, _ = fmt.Fprintf(stdout, "  livery setup --project --source <the address your team clones the shared repository from> --plan\n")
 	} else {
-		_, _ = fmt.Fprintf(stdout, "  livery setup --source %s\n", q)
-		_, _ = fmt.Fprintf(stdout, "  on this machine your own files stay as they are (kept, yours); docs/onboarding.md says how to switch\n")
+		_, _ = fmt.Fprintf(stdout, "  livery setup --source %s --plan\n", q)
+		_, _ = fmt.Fprintf(stdout, "  on this machine your own files stay as they are (kept, yours)\n")
 	}
+	_, _ = fmt.Fprintln(stdout, "  to take ownership of matches, review them with --adopt --plan, then apply with --adopt; uninstall can remove adopted content")
 }

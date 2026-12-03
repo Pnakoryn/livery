@@ -98,7 +98,7 @@ func TestExecuteFreshInstall(t *testing.T) {
 			t.Errorf("interrupted run: %s %s", a.Op, a.Path)
 		}
 	}
-	if want := strings.ReplaceAll(wantReport, "write   ", "adopt   "); report(adopted, home) != want {
+	if want := strings.ReplaceAll(wantReport, "write   ", "adopt   ") + "note    livery uninstall can remove adopted files and settings\n"; report(adopted, home) != want {
 		t.Errorf("interrupted run report: %q", report(adopted, home))
 	}
 }

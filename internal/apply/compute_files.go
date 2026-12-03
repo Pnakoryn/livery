@@ -93,7 +93,7 @@ func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Re
 			// livery does not change a file it does not own.
 			st.MatchesWanted = false
 		}
-		d := decide(true, st)
+		d := decide(true, st, res.adopt)
 		a.Op, _ = d.op(Write, Remove)
 		a.Missing = !present && !blocked && isOwned
 		if modeOnly && isOwned {
@@ -128,7 +128,7 @@ func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Re
 		if present {
 			st.MatchesRecorded = lock.Sum(disk) == oldSum
 		}
-		if op, ok := decide(false, st).op(Write, Remove); ok {
+		if op, ok := decide(false, st, false).op(Write, Remove); ok {
 			actions = append(actions, Action{Op: op, Path: path, Old: disk})
 		}
 	}

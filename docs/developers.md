@@ -67,8 +67,11 @@ done    2 change(s) applied
 A run that changes something ends with a `done` line; `setup` also prints `saved` when it wrote the
 configuration file. When nothing is new, `update` prints `up to date`. The executable bit of a
 file follows the shared repository: when a release only changes it, `update` rewrites the file with the new
-mode. A line `adopt` names a file, an entry or a list element that was already on disk with the
-wanted content: livery writes nothing, and from then on owns it.
+mode. Matching unowned files, entries and list elements stay yours by default. A line
+`kept, yours` marked eligible for adoption identifies an exact target. Pass `--adopt` to
+`setup` or `update` to add all matches to the lock without rewriting them. The flag applies
+only to that run. Future updates and uninstall can remove adopted content under the same
+rules as content livery installed.
 
 `livery update --plan` shows the same change, writes nothing and ends with a `plan` line:
 
@@ -329,9 +332,13 @@ ok       update: up to date
 - In a project that has no harness folder yet, name the harness with `--harness`.
 - A local path as `--source` is stored as an absolute path and only works on machines where that
   path exists; use a git URL for a project your team clones.
-- A lost or damaged `.livery/lock.json` is best restored from git; without it
-  `livery update --project` adopts the files and entries that already have the wanted content.
-  The lock carries a `schema` number; a lock written by a newer livery asks you to upgrade livery.
+- To migrate an existing project, run `livery setup --project --source <address> --adopt --plan`
+  and review the matching files and settings. Remove `--plan` to take ownership of those matches.
+  If the project already has a livery config, use `livery update --project --adopt --plan` to preview
+  and `livery update --project --adopt` to apply.
+- Restore a lost or damaged `.livery/lock.json` from git when available. Without it, an ordinary
+  update leaves matching project content in your ownership. The lock carries a `schema` number.
+  A lock written by a newer livery asks you to upgrade livery.
 - A cloned repository may contain symbolic links, so in a project no link is followed, not even
   the harness folder (`.kiro`, `.claude`, `.opencode`): a file below a link is `kept, yours`, and
   a shared JSON file below one stops the run with exit 1. When `.livery`, `.livery/config.json` or
