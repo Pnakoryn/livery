@@ -81,6 +81,14 @@ func ListFormatsOf(a Adapter, env Env) []ListFormat {
 	return nil
 }
 
+// JSONCPathsOf returns shared settings paths that accept JSON comments and trailing commas.
+func JSONCPathsOf(a Adapter, env Env) []string {
+	if f, ok := a.(interface{ JSONCPaths(Env) []string }); ok {
+		return f.JSONCPaths(env)
+	}
+	return nil
+}
+
 // Plan is everything one adapter wants. Root is the harness folder (for the empty-directory
 // cleanup).
 type Plan struct {
@@ -91,6 +99,7 @@ type Plan struct {
 	EntryKeys []EntryKeys
 	// ListFormats describes owned list elements for removal.
 	ListFormats []ListFormat
+	JSONCPaths  []string
 	// Notes are lines the report prints after the changes; they never change the exit code.
 	Notes []string
 }

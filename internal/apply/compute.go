@@ -85,6 +85,7 @@ type Result struct {
 	adopt          bool
 	strictRetry    string
 	drift          []Action
+	jsoncPaths     map[string]bool
 }
 
 // ProjectArg is " --project" when project is a project root, else "": the suffix of a hint that
@@ -244,7 +245,11 @@ func computePlan(plans []adapter.Plan, old, meta lock.Lock, scope lock.Scope, co
 	}
 
 	roots := map[string]bool{}
+	res.jsoncPaths = map[string]bool{}
 	for _, p := range plans {
+		for _, path := range p.JSONCPaths {
+			res.jsoncPaths[filepath.Clean(path)] = true
+		}
 		if p.Root != "" && !roots[p.Root] {
 			roots[p.Root] = true
 			res.Roots = append(res.Roots, p.Root)

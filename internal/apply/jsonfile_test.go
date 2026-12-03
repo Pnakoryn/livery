@@ -335,3 +335,13 @@ func TestBytesKeepsMissingTrailingNewline(t *testing.T) {
 		t.Fatalf("after set and remove: %q", got)
 	}
 }
+
+func TestSharedSettingsRequireJSONCOptIn(t *testing.T) {
+	data := []byte("{// a comment\n \"settings\": {},}")
+	if _, err := parseSettings("strict.json", data, false); err == nil {
+		t.Fatal("strict JSON parser accepted comments and trailing commas")
+	}
+	if _, err := parseSettings("settings.jsonc", data, true); err != nil {
+		t.Fatal(err)
+	}
+}

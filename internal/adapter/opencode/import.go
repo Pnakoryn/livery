@@ -15,6 +15,7 @@ import (
 	shared "github.com/Pnakoryn/livery/internal/adapter/importer"
 	"github.com/Pnakoryn/livery/internal/content"
 	"github.com/Pnakoryn/livery/internal/exit"
+	"github.com/Pnakoryn/livery/internal/jsonc"
 )
 
 var envRefRe = regexp.MustCompile(`\{env:([A-Za-z_][A-Za-z0-9_]*)\}`)
@@ -141,10 +142,15 @@ func (im *importer) config(cfg string) error {
 	if err != nil {
 		return cannotRead(cfg, err)
 	}
+	if filepath.Ext(cfg) == ".jsonc" {
+		data, err = jsonc.Normalize(data)
+		if err != nil {
+			return exit.Findingf("%s: not valid JSONC (%v); fix the file, then run livery import again", cfg, err)
+		}
+	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(data, &top); err != nil || top == nil {
-		return exit.Findingf("%s: not strict JSON (%v); comments and trailing commas must be removed for the import, then run again",
-			cfg, errOr(err))
+		return exit.Findingf("%s: invalid %s (%v); fix the file, then run livery import again", cfg, filepath.Ext(cfg)[1:], errOr(err))
 	}
 	if raw, ok := top["mcp"]; ok {
 		if err := im.mcp(cfg, raw); err != nil {

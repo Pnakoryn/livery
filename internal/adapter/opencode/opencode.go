@@ -35,9 +35,13 @@ func (opencode) Root(env adapter.Env) string {
 	return filepath.Join(env.Home, ".config", "opencode")
 }
 
+func configPaths(root string) []string {
+	return []string{filepath.Join(root, "opencode.jsonc"), filepath.Join(root, "opencode.json")}
+}
+
 func configFile(root string) string {
 	jsonc := filepath.Join(root, "opencode.jsonc")
-	if _, err := os.Stat(jsonc); err == nil {
+	if _, err := os.Lstat(jsonc); err == nil {
 		return jsonc
 	}
 	return filepath.Join(root, "opencode.json")
@@ -46,7 +50,7 @@ func configFile(root string) string {
 // projectConfigFile is the first existing project config, else <project>/opencode.json.
 func projectConfigFile(project string) string {
 	for _, p := range projectConfigPaths(project) {
-		if _, err := os.Stat(p); err == nil {
+		if _, err := os.Lstat(p); err == nil {
 			return p
 		}
 	}
@@ -82,13 +86,24 @@ func (o opencode) cfgFile(env adapter.Env) string {
 	return configFile(o.Root(env))
 }
 
+// JSONCPaths includes every possible JSONC target, including an old lock's path.
+func (o opencode) JSONCPaths(env adapter.Env) []string {
+	if env.Project == "" {
+		return []string{filepath.Join(o.Root(env), "opencode.jsonc")}
+	}
+	return []string{
+		filepath.Join(env.Project, "opencode.jsonc"),
+		filepath.Join(o.Root(env), "opencode.jsonc"),
+	}
+}
+
 // EntryKeys: every key server can write.
 func (o opencode) EntryKeys(env adapter.Env) []adapter.EntryKeys {
 	paths := []string{}
 	if env.Project != "" {
 		paths = projectConfigPaths(env.Project)
 	} else {
-		paths = append(paths, o.cfgFile(env))
+		paths = append(paths, configPaths(o.Root(env))...)
 	}
 	var entries []adapter.EntryKeys
 	for _, path := range paths {

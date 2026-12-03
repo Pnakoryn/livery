@@ -89,7 +89,7 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return nil, false, false, exit.Environmentf("%s: cannot read: %v; check the path and its permissions, then run livery again", id.path, err)
 			}
-			d, err = ParseDoc(id.path, data)
+			d, err = parseSettings(id.path, data, res.jsoncPaths[id.path])
 			if err != nil {
 				return nil, false, false, err
 			}

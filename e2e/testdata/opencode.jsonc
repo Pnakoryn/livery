@@ -1,0 +1,13 @@
+// Existing OpenCode preferences.
+{
+  "username": "livery-fixture", // keep this inline comment
+  "instructions": [
+    "mine.md", // keep my instructions
+  ],
+  "mcp": {
+    "servers": {
+      /* A server managed outside livery. */
+      "mine": {"type": "remote", "url": "https://mine.example/mcp",},
+    },
+  },
+}

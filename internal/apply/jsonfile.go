@@ -11,6 +11,7 @@ import (
 	"github.com/Pnakoryn/livery/internal/adapter"
 	"github.com/Pnakoryn/livery/internal/content"
 	"github.com/Pnakoryn/livery/internal/exit"
+	"github.com/Pnakoryn/livery/internal/jsonc"
 	"github.com/Pnakoryn/livery/internal/lock"
 )
 
@@ -35,6 +36,10 @@ func ParseDoc(path string, data []byte) (*Doc, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return &Doc{path: path}, nil
 	}
+	return parseNonemptyDoc(path, data)
+}
+
+func parseNonemptyDoc(path string, data []byte) (*Doc, error) {
 	members, err := parseObject(data)
 	if err != nil {
 		if errors.Is(err, errNotObject) {
@@ -43,6 +48,24 @@ func ParseDoc(path string, data []byte) (*Doc, error) {
 		return nil, exit.Findingf("%s: not valid JSON (%v); fix the file, then run livery again", path, err)
 	}
 	return &Doc{path: path, members: members, noNewline: !bytes.HasSuffix(data, []byte("\n"))}, nil
+}
+
+func parseSettings(path string, data []byte, allowJSONC bool) (*Doc, error) {
+	if !allowJSONC {
+		return ParseDoc(path, data)
+	}
+	const whitespace = " \t\r\n"
+	if len(bytes.Trim(data, whitespace)) == 0 {
+		return &Doc{path: path}, nil
+	}
+	plain, err := jsonc.Normalize(data)
+	if err != nil {
+		return nil, exit.Findingf("%s: not valid JSONC (%v); fix the file, then run livery again", path, err)
+	}
+	if len(bytes.Trim(plain, whitespace)) == 0 {
+		return nil, exit.Findingf("%s: not a JSONC object; fix the file, then run livery again", path)
+	}
+	return parseNonemptyDoc(path, plain)
 }
 
 var errNotObject = errors.New("not an object")
