@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -160,5 +161,60 @@ func TestDoctorPinnedInfo(t *testing.T) {
 	out, _ = j.expect(0, "doctor")
 	if strings.Contains(out, "is the newest release") {
 		t.Errorf("stable prints the info line:\n%s", out)
+	}
+}
+
+func TestPinnedExportIgnoresRefsAndAttributes(t *testing.T) {
+	j := newJourney(t)
+	const skill = "base/skills/review/SKILL.md"
+	const content = "# Review\n\nRelease decorations: $Format:%D$\n"
+	const installed = ".kiro/skills/review/SKILL.md"
+	commit(t, j.src, "v1.0.0", func() {
+		writeFile(t, filepath.Join(j.src, skill), content)
+		writeFile(t, filepath.Join(j.src, ".gitattributes"), skill+" export-subst\n")
+	})
+	pin := git(t, j.src, "rev-parse", "v1.0.0^{commit}")
+	setup := []string{"setup", "--source", j.src, "--channel", "v1.0.0", "--expect-commit", pin}
+	checkSkill := func() {
+		t.Helper()
+		if got := readFile(t, j.path(installed)); got != content {
+			t.Fatalf("installed skill = %q, want %q", got, content)
+		}
+	}
+
+	j.expect(0, setup...)
+	checkSkill()
+	before := walk(t, j.path(".kiro"))
+
+	commit(t, j.src, "v2.0.0", func() {
+		writeFile(t, filepath.Join(j.src, skill), "# Review v2\n")
+	})
+	git(t, j.src, "tag", "another-tag", pin)
+	j.expect(0, "update", "--strict")
+	checkSkill()
+
+	caches, err := filepath.Glob(j.path(".cache/livery/src/*.git"))
+	if err != nil || len(caches) != 1 {
+		t.Fatalf("source caches = %v, error = %v", caches, err)
+	}
+	writeFile(t, filepath.Join(caches[0], "info", "attributes"), skill+" export-ignore\n")
+	writeFile(t, j.path(".config/git/attributes"), "base/instructions/commits.md export-ignore\n")
+	j.expect(0, "update", "--strict")
+	checkSkill()
+	j.expect(0, setup...)
+	checkSkill()
+	if after := walk(t, j.path(".kiro")); !maps.Equal(before, after) {
+		t.Fatalf("warm install changed:\nbefore: %v\nafter: %v", before, after)
+	}
+
+	// A fresh home has the same ambient attributes but no source cache.
+	clean := newJourney(t)
+	writeFile(t, clean.path(".config/git/attributes"), "base/instructions/commits.md export-ignore\n")
+	clean.expect(0, setup...)
+	if after := walk(t, clean.path(".kiro")); !maps.Equal(before, after) {
+		t.Fatalf("warm and clean installs differ:\nwarm: %v\nclean: %v", before, after)
+	}
+	if got := readFile(t, clean.path(installed)); got != content {
+		t.Fatalf("clean install skill = %q, want %q", got, content)
 	}
 }

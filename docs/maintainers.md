@@ -172,17 +172,16 @@ ok       secrets: 13 files scanned
 
 `livery check --ref REF [DIR]` resolves a commit, branch or tag in a local Git repository and
 prints the full commit ID and Livery version. For example, run `livery check --ref HEAD .`
-after committing the changes. The command uses a temporary bare repository and the same
-`git archive` and extraction code as setup. It makes no remote fetches and removes the
-temporary files when it finishes.
+after committing the changes. Check and install read the same Git tree and use the exact
+committed bytes and executable bits for `livery.json`, `base/` and `teams/`. Check also reads
+a root `secrets-allow` file if present. The command uses the local object database and
+removes its temporary files when it finishes.
 
-Git applies `export-ignore` and `export-subst` from the commit's `.gitattributes`.
-Checkout files, unstaged attributes, and the checkout repository's `info/attributes`
-are outside this export. Git's system and user attributes can still apply, so use the same
-Git environment for checking and installing. The check validates and scans the exported `livery.json`, `base/`
-and `teams/`, using an exported root `secrets-allow` file if present. Keep that file in the
-export if it covers an installable file. Run `livery check .` separately to scan the entire
-working tree, including unpublished and ignored files.
+Livery ignores Git export attributes from every source, including committed `.gitattributes`
+and local `info/attributes`. Files marked `export-ignore` in the bundle layout are included,
+and `$Format:…$` placeholders remain literal. Keep unpublished files outside the bundle
+layout and commit any values that need to appear in an installed file. Run `livery check .`
+separately to scan the entire working tree, including unpublished and ignored files.
 
 ## Release candidate CI
 
