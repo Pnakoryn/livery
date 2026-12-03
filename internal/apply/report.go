@@ -64,6 +64,9 @@ func Report(w io.Writer, r Result, applying bool) {
 		default:
 			continue
 		}
+		if a.ModeChanged && a.Op == LeftEdited {
+			line += " (executable bit modified)"
+		}
 		if a.extraEntryKeys {
 			line += " (after adoption, uninstall can remove the whole entry, including your extra keys)"
 		}
@@ -152,6 +155,11 @@ func Diff(w io.Writer, r Result) error {
 			}
 		}
 		name := Target(scope.Show(a.Path), a)
+		if a.ModeChanged {
+			if _, err := fmt.Fprintf(w, "mode    %s: executable bit modified\n", name); err != nil {
+				return err
+			}
+		}
 		if a.Op == Write && a.Key == "" && a.Old != nil && out.Len() == 0 {
 			state := "not executable"
 			if a.Exec {

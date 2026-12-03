@@ -24,56 +24,37 @@ func TestJourneyProjectOffline(t *testing.T) {
 	git(t, project, "add", "-A")
 	git(t, project, "commit", "-q", "-m", "setup")
 
-	if err := os.Rename(j.src, filepath.Join(filepath.Dir(j.src), "unavailable")); err != nil {
-		t.Fatal(err)
-	}
+	const script = ".claude/skills/review/scripts/check.sh"
+	const lockName = ".livery/lock.json"
 	clone := filepath.Join(t.TempDir(), "clone")
 	git(t, filepath.Dir(clone), "clone", "-q", project, clone)
-	local := &journey{t: t, cwd: clone, home: t.TempDir(), env: []string{"PATH=" + t.TempDir()}}
-	args := []string{"doctor", "--project", "--offline"}
-	before := walk(t, clone, ".git")
-	out, _ := local.expect(0, args...)
-	local.has(out, "owned content matches the lock")
-	if strings.Contains(out, "verification limit") {
-		t.Fatalf("new install has verification limits:\n%s", out)
-	}
-	sameWalk(t, "offline doctor and clone", before, walk(t, clone, ".git"))
-	if entries, err := os.ReadDir(local.home); err != nil || len(entries) != 0 {
-		t.Fatalf("offline doctor touched HOME: %v, %v", entries, err)
-	}
-	_, errs := local.expect(2, "doctor", "--offline")
-	local.has(errs, "--project")
-	// Online diagnostics still try the configured source.
 	online := &journey{t: t, cwd: clone, home: t.TempDir()}
-	out, _ = online.expect(1, "doctor", "--project")
-	local.has(out, "finding  source")
-
-	p := func(name string) string { return filepath.Join(clone, name) }
-	remove := func(p string) {
-		t.Helper()
-		if err := os.Remove(p); err != nil {
-			t.Fatal(err)
-		}
-	}
+	scriptPath := filepath.Join(clone, script)
+	lockPath := filepath.Join(clone, lockName)
+	goodLock := readFile(t, lockPath)
 	chmod := func(p string, mode os.FileMode) {
 		t.Helper()
 		if err := os.Chmod(p, mode); err != nil {
 			t.Fatal(err)
 		}
 	}
-	symlink := func(to, path string) {
-		t.Helper()
-		if err := os.Symlink(to, path); err != nil {
-			t.Fatal(err)
-		}
-	}
 
-	const lockName = ".livery/lock.json"
-	lockPath := p(lockName)
-	goodLock := readFile(t, lockPath)
-	remove(lockPath)
-	out, _ = local.expect(1, args...)
-	local.has(out, lockName+" is missing")
+	chmod(scriptPath, 0o644)
+	out, _ := online.expect(1, "doctor", "--project")
+	online.has(out, script+": executable bit modified")
+	out, _ = online.expect(1, "doctor", "--project", "--offline")
+	online.has(out, script+": executable bit modified", "restore the committed file, including its executable bit")
+	if strings.Contains(out, "content modified") {
+		t.Fatalf("mode-only drift reported as content drift:\n%s", out)
+	}
+	out, _ = online.expect(1, "update", "--project")
+	online.has(out, script+": executable bit modified")
+	if info, err := os.Stat(scriptPath); err != nil || info.Mode().Perm() != 0o644 {
+		t.Fatalf("update did not preserve the edited mode: %v, %v", info, err)
+	}
+	if readFile(t, lockPath) != goodLock {
+		t.Fatal("update changed the recorded intent")
+	}
 
 	var old map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(goodLock), &old); err != nil {
@@ -89,6 +70,55 @@ func TestJourneyProjectOffline(t *testing.T) {
 		}
 		writeFile(t, lockPath, string(data))
 	}
+	saveLock()
+	out, _ = online.expect(0, "doctor", "--project")
+	online.has(out, "modes are unverified")
+	out, _ = online.expect(0, "doctor", "--project", "--offline")
+	online.has(out, "modes are unverified")
+	online.expect(0, "update", "--project")
+	out, _ = online.expect(0, "doctor", "--project", "--offline")
+	online.has(out, "recorded executable bits match")
+
+	if err := os.Rename(j.src, filepath.Join(filepath.Dir(j.src), "unavailable")); err != nil {
+		t.Fatal(err)
+	}
+	local := &journey{t: t, cwd: clone, home: t.TempDir(), env: []string{"PATH=" + t.TempDir()}}
+	args := []string{"doctor", "--project", "--offline"}
+	before := walk(t, clone, ".git")
+	out, _ = local.expect(0, args...)
+	local.has(out, "owned content matches the lock")
+	if strings.Contains(out, "verification limit") {
+		t.Fatalf("new install has verification limits:\n%s", out)
+	}
+	sameWalk(t, "offline doctor and clone", before, walk(t, clone, ".git"))
+	if entries, err := os.ReadDir(local.home); err != nil || len(entries) != 0 {
+		t.Fatalf("offline doctor touched HOME: %v, %v", entries, err)
+	}
+	_, errs := local.expect(2, "doctor", "--offline")
+	local.has(errs, "--project")
+	// Online diagnostics still try the configured source. Use a fresh cache.
+	online.home = t.TempDir()
+	out, _ = online.expect(1, "doctor", "--project")
+	local.has(out, "finding  source")
+
+	p := func(name string) string { return filepath.Join(clone, name) }
+	remove := func(p string) {
+		t.Helper()
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	symlink := func(to, path string) {
+		t.Helper()
+		if err := os.Symlink(to, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	remove(lockPath)
+	out, _ = local.expect(1, args...)
+	local.has(out, lockName+" is missing")
+
 	saveLock()
 	out, _ = local.expect(0, args...)
 	local.has(out, "verification limit", "executable mode")
@@ -144,7 +174,6 @@ func TestJourneyProjectOffline(t *testing.T) {
 	writeFile(t, settings, withDeny+group+`]}}`)
 
 	const instruction = ".claude/rules/go.md"
-	const script = ".claude/skills/review/scripts/check.sh"
 	remove(p(instruction))
 	writeFile(t, p(".claude/rules/commits.md"), "edited")
 	chmod(p(script), 0o655) // Clear only the owner executable bit, which Git tracks.

@@ -40,6 +40,9 @@ type Action struct {
 	Old, New []byte
 	Exec     bool
 	Origin   string
+	// ModeChanged identifies a local change to a recorded executable bit.
+	ModeChanged bool
+	oldExec     bool
 	// Sum is the checksum the lock records for a non-list entry: the one of the wanted value,
 	// which New may extend with keys the entry already had that livery does not own.
 	Sum string

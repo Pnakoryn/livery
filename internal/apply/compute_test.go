@@ -534,3 +534,61 @@ func TestComputeExecutableBit(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectExecutableOwnership(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		owned     bool
+		wantFile  bool
+		wantExec  bool
+		diskMode  os.FileMode
+		op        Op
+		modeDrift bool
+		newBytes  bool
+	}{
+		{"release removes executable bit", true, true, false, 0o755, Write, false, false},
+		{"disk bytes match next release, mode matches lock", true, true, false, 0o755, Write, false, true},
+		{"disk already matches next release", true, true, false, 0o644, Edited, true, false},
+		{"uninstall preserves modified file", true, false, false, 0o644, LeftEdited, true, false},
+		{"adoption requires matching executable bit", false, true, true, 0o644, KeptYours, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			project := t.TempDir()
+			path := filepath.Join(project, "helper")
+			put(t, path, wantData)
+			if err := os.Chmod(path, tc.diskMode); err != nil {
+				t.Fatal(err)
+			}
+			old := lock.Lock{}
+			if tc.owned {
+				old.Files = map[string]string{"helper": lock.Sum([]byte(wantData))}
+				old.Executable = map[string]bool{"helper": true}
+				if tc.newBytes {
+					old.Files["helper"] = lock.Sum([]byte("previous release"))
+				}
+			}
+			plan := adapter.Plan{Root: project}
+			if tc.wantFile {
+				plan.Files = []adapter.File{{Path: path, Data: []byte(wantData), Exec: tc.wantExec}}
+			}
+			res, err := Compute([]adapter.Plan{plan}, old, lock.Lock{}, lock.Scope{Project: project}, "", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Actions) != 1 || res.Actions[0].Op != tc.op || res.Actions[0].ModeChanged != tc.modeDrift {
+				t.Fatalf("actions = %+v, want %s with mode drift %t", res.Actions, tc.op, tc.modeDrift)
+			}
+			got, err := Execute(res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			executable, recorded := got.Executable["helper"]
+			if recorded != (tc.op == Write || tc.op == Edited) || executable != (tc.op == Edited) {
+				t.Fatalf("recorded modes = %v", got.Executable)
+			}
+			if mode(t, path).Perm() != 0o644 {
+				t.Fatal("expected helper to remain on disk without the executable bit")
+			}
+		})
+	}
+}
