@@ -280,6 +280,15 @@ func Teams(f *Fetcher, env adapter.Env, cfg config.Config, old lock.Lock) ([]str
 // Prepare resolves the source, builds the items and computes the change.
 // It writes nothing outside the cache directory. The first error stops the run.
 func Prepare(f *Fetcher, env adapter.Env, version string, cfg config.Config, adopt bool) (Prepared, error) {
+	return prepare(f, env, version, cfg, adopt, "")
+}
+
+// PrepareStrict collects errors at independent destinations for strict preflight.
+func PrepareStrict(f *Fetcher, env adapter.Env, version string, cfg config.Config, adopt bool, retry string) (Prepared, error) {
+	return prepare(f, env, version, cfg, adopt, retry)
+}
+
+func prepare(f *Fetcher, env adapter.Env, version string, cfg config.Config, adopt bool, retry string) (Prepared, error) {
 	p := Prepared{Config: cfg}
 	if cfg.Source == "" {
 		return p, exit.Usagef("no source in %s; run `livery setup`", paths.ConfigFile(env))
@@ -300,7 +309,11 @@ func Prepare(f *Fetcher, env adapter.Env, version string, cfg config.Config, ado
 	res := p.Resolved
 	meta := lock.Lock{Livery: version, Source: res.Source, Channel: res.Channel, Tag: res.Tag, Commit: res.Commit,
 		Teams: cfg.Teams, Harnesses: cfg.Harnesses}
-	p.Result, err = apply.Compute(plans, old, meta, lock.ScopeOf(env), "", adopt)
+	if retry == "" {
+		p.Result, err = apply.Compute(plans, old, meta, lock.ScopeOf(env), "", adopt)
+	} else {
+		p.Result, err = apply.ComputeStrict(plans, old, meta, lock.ScopeOf(env), adopt, retry)
+	}
 	return p, err
 }
 

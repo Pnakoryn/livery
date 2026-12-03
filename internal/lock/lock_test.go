@@ -244,7 +244,7 @@ func TestReadShapes(t *testing.T) {
 		{"schema 2", `{"schema":2,"livery":"0.1.0","source":"https://example.org/team/Setup.git","channel":"stable","tag":"v1.0.0","commit":"abc","teams":["web"],` + rest + `}`, 0, ""},
 		{"schema 1, one source", `{"schema":1,"livery":"0.1.0","sources":[{"name":"setup","source":"https://example.org/team/Setup.git","channel":"stable","tag":"v1.0.0","commit":"abc","teams":["web"]}],` + rest + `}`, exit.Finding, "older livery|livery setup"},
 		{"no schema, top level", `{"livery":"0.1.0","source":"https://example.org/team/Setup.git","channel":"stable","tag":"v1.0.0","commit":"abc","teams":["web"],` + rest + `}`, exit.Finding, "older livery|livery setup"},
-		{"schema 4", `{"schema":4,"livery":"9.0.0","future":true}`, exit.Finding, "lock schema 4|upgrade livery"},
+		{"schema 5", `{"schema":5,"livery":"9.0.0","future":true}`, exit.Finding, "lock schema 5|upgrade livery"},
 		{"schema 2 with sources", `{"schema":2,"livery":"0.1.0","sources":[{"name":"setup","source":"u","channel":"stable","commit":"abc","teams":[]}],` + rest + `}`, exit.Finding, "not a livery lock"},
 	}
 	for _, c := range cases {
@@ -269,7 +269,7 @@ func TestReadShapes(t *testing.T) {
 					t.Fatalf("message %q lacks %q", e.Message, w)
 				}
 			}
-			if c.name == "schema 4" && !errors.Is(err, ErrNewer) {
+			if c.name == "schema 5" && !errors.Is(err, ErrNewer) {
 				t.Fatalf("err %v is not ErrNewer", err)
 			}
 		})

@@ -76,6 +76,9 @@ func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Re
 		newSum := lock.Sum(f.Data)
 		disk, present, blocked, mode, err := readFile(path, res.linkRoots(), res.bound())
 		if err != nil {
+			if res.collectPlanningError(err) {
+				continue
+			}
 			return nil, err
 		}
 		if blocked && clearedByRun(path, wanted, owned, res) {
@@ -90,6 +93,7 @@ func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Re
 			st.MatchesWanted = diskSum == newSum
 			st.MatchesRecorded = isOwned && diskSum == oldSum
 		}
+		res.checkMode(path, present, mode)
 		modeOnly := st.MatchesWanted && isExecutable(mode, scope.Project != "") != f.Exec
 		if modeOnly && !isOwned {
 			// Same bytes, other executable bit, not livery's: it is not the wanted file, and
@@ -121,9 +125,16 @@ func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Re
 		if _, ok := wanted[path]; ok {
 			continue
 		}
-		disk, present, blocked, _, err := readFile(path, res.linkRoots(), res.bound())
+		disk, present, blocked, mode, err := readFile(path, res.linkRoots(), res.bound())
 		if err != nil {
+			if res.collectPlanningError(err) {
+				continue
+			}
 			return nil, err
+		}
+		res.checkMode(path, present, mode)
+		if !present && !blocked && res.strictRetry != "" {
+			res.drift = append(res.drift, Action{Op: MissingOwned, Path: path})
 		}
 		// Blocked: something else (a directory, a symbolic link) took the place of the file: it
 		// is the user's now. Absent: already gone, nothing to do and no longer owned.
@@ -136,6 +147,15 @@ func computeFiles(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Re
 		}
 	}
 	return actions, nil
+}
+
+func (r *Result) checkMode(path string, present bool, mode fs.FileMode) {
+	if r.strictRetry == "" || !present || r.Project == "" {
+		return
+	}
+	if recorded, ok := r.Old.Executable[key(r.Scope(), path)]; ok && recorded != isExecutable(mode, true) {
+		r.drift = append(r.drift, Action{Op: ModeDrift, Path: path})
+	}
 }
 
 // errNotCleared stops the walk of clearedByRun at an entry this run does not remove.

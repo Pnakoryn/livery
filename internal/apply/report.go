@@ -51,6 +51,8 @@ func Report(w io.Writer, r Result, applying bool) {
 				continue
 			}
 			line = string(a.Op) + ": " + name
+		case MissingEntry, MissingOwned, ModeDrift:
+			line = string(a.Op) + ": " + name + " (restore the recorded state, then run " + r.UpdateCmd() + ")"
 		case LeftEdited:
 			what := "file"
 			if a.Key != "" && !a.List {
