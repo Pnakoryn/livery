@@ -191,42 +191,32 @@ type Fetcher struct {
 	// Retry is the command a fix hint tells the user to run again; empty means "livery update".
 	Retry string
 
-	done map[[2]string]fetched
+	done map[[2]string]source.Resolved
 }
 
-type fetched struct {
-	res   source.Resolved
-	dir   string
-	teams []string
-	err   error
-}
-
-func (f *Fetcher) fetch(env adapter.Env, cfg config.Config, old lock.Lock) (source.Resolved, string, []string, error) {
+func (f *Fetcher) resolve(env adapter.Env, cfg config.Config, old lock.Lock) (source.Resolved, error) {
 	if f == nil {
 		f = &Fetcher{}
 	}
 	key := [2]string{cfg.Source, cfg.Channel}
-	r, cached := f.done[key]
+	res, cached := f.done[key]
 	if !cached {
-		res, err := source.Resolve(paths.CacheDir(env), cfg.Source, cfg.Channel, f.Retry)
+		var err error
+		res, err = source.Resolve(paths.CacheDir(env), cfg.Source, cfg.Channel, f.Retry)
 		if err != nil {
-			return res, "", nil, err
+			return res, err
 		}
-		r.res = res
 	}
 	// Setup discovers teams before taking the run lock. Check the current lock again in
 	// Prepare before using the same resolved commit to apply the change.
-	if err := checkRelease(env, r.res, old, cfg.ExpectCommit, f.Retry); err != nil {
-		return r.res, "", nil, err
+	if err := checkRelease(env, res, old, cfg.ExpectCommit, f.Retry); err != nil {
+		return res, err
 	}
-	if !cached {
-		r.dir, r.teams, r.err = inspectSource(paths.CacheDir(env), r.res)
-		if f.done == nil {
-			f.done = map[[2]string]fetched{}
-		}
-		f.done[key] = r
+	if f.done == nil {
+		f.done = map[[2]string]source.Resolved{}
 	}
-	return r.res, r.dir, r.teams, r.err
+	f.done[key] = res
+	return res, nil
 }
 
 // checkRelease compares the resolved commit with the lock and any explicit pin before
@@ -248,18 +238,14 @@ func checkRelease(env adapter.Env, res source.Resolved, old lock.Lock, expected,
 	return nil
 }
 
-// inspectSource exports the source, reads the manifest and lists teams/ (sorted).
-func inspectSource(cache string, res source.Resolved) (string, []string, error) {
-	dir, err := source.Export(cache, res)
-	if err != nil {
-		return "", nil, err
-	}
+// inspectSource reads the manifest and lists teams/ (sorted).
+func inspectSource(dir string) ([]string, error) {
 	if _, err := content.ReadManifest(os.DirFS(dir)); err != nil {
-		return dir, nil, err
+		return nil, err
 	}
 	entries, err := os.ReadDir(filepath.Join(dir, "teams"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return dir, nil, exit.Environmentf("cannot read %s: %v; if teams in the shared repository is a file, replace it with a directory (or remove it) and tag a new release, otherwise remove the cache directory %s; then run livery update", filepath.Join(dir, "teams"), err, cache)
+		return nil, exit.Environmentf("cannot read %s: %v; if teams in the shared repository is a file, replace it with a directory or remove it and tag a new release, then run livery update", filepath.Join(dir, "teams"), err)
 	}
 	var teams []string
 	for _, e := range entries {
@@ -268,18 +254,35 @@ func inspectSource(cache string, res source.Resolved) (string, []string, error) 
 		}
 	}
 	sort.Strings(teams)
-	return dir, teams, nil
+	return teams, nil
 }
 
 // Teams resolves the source and returns the team names under teams/, sorted.
 func Teams(f *Fetcher, env adapter.Env, cfg config.Config, old lock.Lock) ([]string, error) {
-	_, _, teams, err := f.fetch(env, cfg, old)
-	return teams, err
+	res, err := f.resolve(env, cfg, old)
+	if err != nil {
+		return nil, err
+	}
+	dir, cleanup, err := source.Export(paths.CacheDir(env), res)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	return inspectSource(dir)
 }
 
 // Prepare resolves the source, builds the items and computes the change.
 // It writes nothing outside the cache directory. The first error stops the run.
 func Prepare(f *Fetcher, env adapter.Env, version string, cfg config.Config, adopt bool) (Prepared, error) {
+	return prepare(f, env, version, cfg, adopt, "")
+}
+
+// PrepareStrict collects errors at independent destinations for strict preflight.
+func PrepareStrict(f *Fetcher, env adapter.Env, version string, cfg config.Config, adopt bool, retry string) (Prepared, error) {
+	return prepare(f, env, version, cfg, adopt, retry)
+}
+
+func prepare(f *Fetcher, env adapter.Env, version string, cfg config.Config, adopt bool, retry string) (Prepared, error) {
 	p := Prepared{Config: cfg}
 	if cfg.Source == "" {
 		return p, exit.Usagef("no source in %s; run `livery setup`", paths.ConfigFile(env))
@@ -300,7 +303,11 @@ func Prepare(f *Fetcher, env adapter.Env, version string, cfg config.Config, ado
 	res := p.Resolved
 	meta := lock.Lock{Livery: version, Source: res.Source, Channel: res.Channel, Tag: res.Tag, Commit: res.Commit,
 		Teams: cfg.Teams, Harnesses: cfg.Harnesses}
-	p.Result, err = apply.Compute(plans, old, meta, lock.ScopeOf(env), "", adopt)
+	if retry == "" {
+		p.Result, err = apply.Compute(plans, old, meta, lock.ScopeOf(env), "", adopt)
+	} else {
+		p.Result, err = apply.ComputeStrict(plans, old, meta, lock.ScopeOf(env), adopt, retry)
+	}
 	return p, err
 }
 
@@ -364,10 +371,11 @@ func PrepareInstalled(env adapter.Env, version string, old lock.Lock) (Prepared,
 	if err != nil {
 		return p, err
 	}
-	dir, err := source.Export(cache, res)
+	dir, cleanup, err := source.Export(cache, res)
 	if err != nil {
 		return p, err
 	}
+	defer cleanup()
 	base, err := loadDir(filepath.Join(dir, "base"), "base", "livery update")
 	if err != nil {
 		return p, err
@@ -405,11 +413,20 @@ func MissingTeam(src string, wanted, found []string) string {
 	return ""
 }
 
-// prepareSource fetches the source of p.Config into p and loads its base and chosen teams.
+// prepareSource resolves and exports the source of p.Config and loads its base and chosen teams.
 func prepareSource(f *Fetcher, env adapter.Env, p *Prepared, old lock.Lock) ([]content.Item, [][]content.Item, error) {
 	cfg := p.Config
-	res, dir, found, err := f.fetch(env, cfg, old)
+	res, err := f.resolve(env, cfg, old)
 	p.Resolved = res
+	if err != nil {
+		return nil, nil, err
+	}
+	dir, cleanup, err := source.Export(paths.CacheDir(env), res)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer cleanup()
+	found, err := inspectSource(dir)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -450,8 +467,17 @@ type SourceCatalog struct {
 // It writes nothing outside the cache directory.
 func Catalog(env adapter.Env, address, channel, retry string) (SourceCatalog, error) {
 	f := Fetcher{Retry: retry}
-	res, dir, teams, err := f.fetch(env, config.Config{Source: address, Channel: channel}, lock.Lock{})
+	res, err := f.resolve(env, config.Config{Source: address, Channel: channel}, lock.Lock{})
 	c := SourceCatalog{Resolved: res}
+	if err != nil {
+		return c, err
+	}
+	dir, cleanup, err := source.Export(paths.CacheDir(env), res)
+	if err != nil {
+		return c, err
+	}
+	defer cleanup()
+	teams, err := inspectSource(dir)
 	if err != nil {
 		return c, err
 	}

@@ -41,9 +41,27 @@ Use `livery update --project` to record the modes, then commit the updated lock.
 Most commands take `--plan` (show the change, write nothing) and `--project` (work on the project
 around the working directory, not the machine). Other flags: `setup` takes `--source`,
 `--channel`, `--expect-commit`, `--harness`, `--team`; `list` takes `--source`, `--channel`,
-`--installed`; `setup` and `update` take `--adopt`; `import`
+`--installed`; `setup` and `update` take `--adopt` and `--strict`; `import`
 takes `--from`, `--into`, `--team`, `--only`. See [developers.md](developers.md) for developers'
 use and [maintainers.md](maintainers.md) for `check`.
+
+Use `livery setup --strict` or `livery update --strict` for coordinated installs. Preflight
+reports conflicting destinations, missing owned files and map entries, missing or modified
+owned list elements, changed project executable bits, and local edits that would be kept.
+It exits 1 on findings before writing installed files, shared settings, config, or the lock.
+Matching unowned content can stay in place, and `--adopt` can take ownership of it. Add
+`--plan` to see the proposed changes alongside the findings.
+
+Strict mode checks conditions detected before applying changes. A failure during execution can
+still leave changes on disk, and the recovery lock records the work completed so far. A lock
+with `"partial": true` records skipped changes or an interrupted apply. Its tag and commit
+alone cannot verify a complete release install. Offline project verification reports such a
+lock as a finding. Older locks without this field may predate partial install reporting.
+
+An edited object in a settings list, such as a hook registration, has a different identity.
+An ordinary update keeps the recorded object in the lock and defers adding registrations to
+the affected list while that object is missing. Restore the recorded settings and rerun the
+update to clear the finding. Unrelated changes still apply.
 
 `livery import` reads a harness folder on this machine (or, with `--project`, in the project) and
 writes its skills, instructions, MCP servers and harness-only files (Kiro's folders, Claude Code

@@ -25,7 +25,7 @@ func TestExecutePartialFirstInstall(t *testing.T) {
 	hookOnce(t, edited, func() { put(t, edited, "mine\n") })
 	got, err := Execute(res)
 	wantChanged(t, err, edited)
-	want := lock.Lock{Livery: "0.1.0", Source: "s", Commit: "c0ffee", Files: map[string]string{
+	want := lock.Lock{Livery: "0.1.0", Source: "s", Commit: "c0ffee", Partial: true, Files: map[string]string{
 		"~/.h/skills/a/SKILL.md":      lock.Sum([]byte("a\n")),
 		"~/.h/skills/b/deep/SKILL.md": lock.Sum([]byte("b\n")),
 	}}
@@ -56,6 +56,7 @@ func TestExecutePartialRemoveAndEntries(t *testing.T) {
 	got, err := Execute(res)
 	wantChanged(t, err, late.Path)
 	want := first.Lock
+	want.Partial = true
 	want.Files = map[string]string{"~/.h/c.md": lock.Sum([]byte("c\n"))}
 	want.Merged = []lock.Merged{{Path: "~/.h/b.json", Key: "servers", Entries: map[string]string{"y": mustSum(t, `{"cmd":"y"}`)}}}
 	if !reflect.DeepEqual(got, want) {

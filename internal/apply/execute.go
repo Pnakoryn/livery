@@ -113,6 +113,7 @@ func partialLock(r Result, completed []Action) lock.Lock {
 		l = r.Lock
 		l.Files, l.Merged, l.Executable = nil, nil, nil
 	}
+	l.Partial = true
 	scope := r.Scope()
 	files := map[string]string{}
 	executable := maps.Clone(l.Executable)

@@ -43,7 +43,11 @@ func doctorOffline(stdout io.Writer, env adapter.Env) error {
 		r.line("finding", "lock", path+" is missing or has no files inventory", "restore it from git, or run "+refresh+" and commit the install")
 		return r.finish()
 	}
-	r.line("ok", "lock", path, "")
+	if l.Partial {
+		r.line("finding", "lock", path+" records a partial install", "resolve the blockers, then run "+refresh+" --strict and commit the updated install")
+	} else {
+		r.line("ok", "lock", path, "")
+	}
 	var keys []adapter.EntryKeys
 	var formats []adapter.ListFormat
 	for _, a := range engine.Adapters() {
