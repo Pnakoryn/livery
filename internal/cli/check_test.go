@@ -95,11 +95,13 @@ func TestCheckTeamCombinationSettings(t *testing.T) {
 	const webSettings = "teams/web/claude/settings/web.json"
 	const apiRule = `{"permissions":{"deny":["Read(.env)"]}}`
 	writeFiles(t, dir, map[string]string{
-		"livery.json":                        `{"schema":1,"team_combinations":[["api","web"]]}`,
+		"livery.json":                        `{"schema":1,"supported_harnesses":["claude"],"team_combinations":[["api","web"]]}`,
 		"teams/api/claude/settings/api.json": apiRule,
 		webSettings:                          `{"permissions":{"deny":["Read(.env.local)"]}}`,
 	})
-	if code, out := runCheck(t, dir); code != 0 || !strings.Contains(out, "ok       render claude: base and 2 teams render (declared combinations rendered: 1)") {
+	if code, out := runCheck(t, dir); code != 0 ||
+		!strings.Contains(out, "ok       render claude: base and 2 teams render (declared combinations rendered: 1)") ||
+		strings.Contains(out, "render kiro") || strings.Contains(out, "render opencode") {
 		t.Fatalf("exit %d: %s", code, out)
 	}
 	if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(webSettings)), []byte(apiRule), 0o644); err != nil {

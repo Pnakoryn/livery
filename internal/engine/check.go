@@ -24,10 +24,10 @@ type CheckLine struct {
 }
 
 // Check validates the materialized files of a shared repository in dir: manifest, layers, rendering
-// for every adapter and a scan for secrets. A failing check does not stop the later ones, except
+// for supported adapters and a scan for secrets. A failing check does not stop the later ones, except
 // a missing livery.json (the folder is no shared repository): that is the only line returned.
 // It reads only; it uses no config, lock, cache or git.
-func Check(env adapter.Env, dir string) []CheckLine {
+func Check(env adapter.Env, dir, version string) []CheckLine {
 	var out []CheckLine
 	add := func(status, check, detail, fix string) {
 		out = append(out, CheckLine{status, check, detail, fix})
@@ -40,6 +40,14 @@ func Check(env adapter.Env, dir string) []CheckLine {
 			"pass the folder of a shared repository; to check what is installed on this machine run livery doctor; to start a shared repository run livery import --help"}}
 	}
 	manifest, err := content.ReadManifest(fsys)
+	if err == nil {
+		err = validateCompatibility(manifest)
+	}
+	var supportedHarnesses []string
+	if err == nil {
+		supportedHarnesses = manifest.SupportedHarnesses
+		err = checkMinimum(manifest, version, "livery check with the same arguments")
+	}
 	if err != nil {
 		add("finding", "manifest", exit.OneLine(err, "; "), "")
 	} else {
@@ -148,6 +156,9 @@ func Check(env adapter.Env, dir string) []CheckLine {
 		}
 	}
 	for _, a := range Adapters() {
+		if supportedHarnesses != nil && !slices.Contains(supportedHarnesses, a.Name()) {
+			continue
+		}
 		check := "render " + a.Name()
 		var notes []string
 		renderErrors := map[string]bool{}

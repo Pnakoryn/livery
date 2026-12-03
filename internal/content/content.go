@@ -55,8 +55,11 @@ type Item struct {
 
 // Manifest is livery.json at the root of the shared repository.
 type Manifest struct {
-	Schema           int        `json:"schema"`
-	TeamCombinations [][]string `json:"team_combinations,omitempty"`
+	Schema             int
+	MinLivery          string
+	SupportedScopes    []string
+	SupportedHarnesses []string
+	TeamCombinations   [][]string
 }
 
 // MCPNameRule is the rule for the name of an MCP server, as shown in messages.
@@ -331,39 +334,71 @@ func ReadManifest(fsys fs.FS) (Manifest, error) {
 		return Manifest{}, exit.Usagef("this is not a shared repository: livery.json is missing; add {\"schema\": 1} at the repository root")
 	}
 	if err != nil {
-		return Manifest{}, exit.Usagef("livery.json: cannot read: %v", err)
+		return Manifest{}, exit.Usagef("livery.json: cannot read: %v; fix the file, then run livery check DIR", err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
-	var raw map[string]json.RawMessage
-	if err := dec.Decode(&raw); err != nil || raw == nil {
-		if err == nil {
-			err = errors.New("not a JSON object")
+	start, err := dec.Token()
+	if err != nil || start != json.Delim('{') {
+		return Manifest{}, exit.Usagef("livery.json: expected a JSON object; fix the file, then run livery check DIR")
+	}
+	raw := make(map[string]json.RawMessage)
+	for dec.More() {
+		token, err := dec.Token()
+		if err != nil {
+			return Manifest{}, exit.Usagef("livery.json: %v; fix the JSON object, then run livery check DIR", err)
 		}
-		return Manifest{}, exit.Usagef("livery.json: %v; fix the JSON object and run livery check", err)
+		key, ok := token.(string)
+		if !ok {
+			return Manifest{}, exit.Usagef("livery.json: expected an object key; fix the file, then run livery check DIR")
+		}
+		if _, exists := raw[key]; exists {
+			return Manifest{}, exit.Usagef("livery.json: duplicate key %q; keep one declaration, then run livery check DIR", key)
+		}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return Manifest{}, exit.Usagef("livery.json: %v; fix the JSON object, then run livery check DIR", err)
+		}
+		raw[key] = value
+	}
+	if _, err := dec.Token(); err != nil {
+		return Manifest{}, exit.Usagef("livery.json: %v; fix the JSON object, then run livery check DIR", err)
 	}
 	var extra json.RawMessage
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
-		return Manifest{}, exit.Usagef("livery.json: unexpected data after the JSON object; remove it and run livery check")
-	}
-	for k := range raw {
-		if k != "schema" && k != "team_combinations" {
-			return Manifest{}, exit.Usagef("livery.json: unknown key %q; remove it and run livery check", k)
-		}
+		return Manifest{}, exit.Usagef("livery.json: unexpected data after the JSON object; fix the file, then run livery check DIR")
 	}
 	var m Manifest
+	for key, value := range raw {
+		var target any
+		switch key {
+		case "schema":
+			continue
+		case "min_livery":
+			target = &m.MinLivery
+		case "supported_scopes":
+			target = &m.SupportedScopes
+		case "supported_harnesses":
+			target = &m.SupportedHarnesses
+		case "team_combinations":
+			target = &m.TeamCombinations
+		default:
+			return Manifest{}, exit.Usagef("livery.json: unknown key %q; fix the file, then run livery check DIR", key)
+		}
+		if bytes.Equal(value, []byte("null")) || json.Unmarshal(value, target) != nil {
+			return Manifest{}, exit.Usagef("livery.json: invalid %s; fix the file, then run livery check DIR", key)
+		}
+	}
 	if err := json.Unmarshal(raw["schema"], &m.Schema); err != nil || m.Schema < 1 {
-		return Manifest{}, exit.Usagef("livery.json: schema is missing or not a number >= 1; the file must be {\"schema\": 1}")
+		return Manifest{}, exit.Usagef("livery.json: schema is missing or not an integer >= 1; fix the file, then run livery check DIR")
 	}
 	if m.Schema > 1 {
 		return Manifest{}, exit.Environmentf("livery.json: schema %d: this repository needs a newer livery; upgrade livery and run again", m.Schema)
 	}
-	if data, ok := raw["team_combinations"]; ok {
-		if err := json.Unmarshal(data, &m.TeamCombinations); err != nil || m.TeamCombinations == nil {
-			return Manifest{}, exit.Usagef("livery.json: team_combinations must be an array of team-name arrays; fix it and run livery check")
-		}
-		if err := validateTeamCombinations(m.TeamCombinations); err != nil {
-			return Manifest{}, err
-		}
+	if _, present := raw["min_livery"]; present && m.MinLivery == "" {
+		return Manifest{}, exit.Usagef("livery.json: min_livery is empty; fix the file, then run livery check DIR")
+	}
+	if err := validateTeamCombinations(m.TeamCombinations); err != nil {
+		return Manifest{}, err
 	}
 	return m, nil
 }

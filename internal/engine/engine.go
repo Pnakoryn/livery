@@ -239,13 +239,17 @@ func checkRelease(env adapter.Env, res source.Resolved, old lock.Lock, expected,
 }
 
 // inspectSource reads the manifest and lists teams/ (sorted).
-func inspectSource(dir string) ([]string, error) {
-	if _, err := content.ReadManifest(os.DirFS(dir)); err != nil {
-		return nil, err
+func inspectSource(dir string) (content.Manifest, []string, error) {
+	manifest, err := content.ReadManifest(os.DirFS(dir))
+	if err != nil {
+		return manifest, nil, err
+	}
+	if err := validateCompatibility(manifest); err != nil {
+		return manifest, nil, err
 	}
 	entries, err := os.ReadDir(filepath.Join(dir, "teams"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, exit.Environmentf("cannot read %s: %v; if teams in the shared repository is a file, replace it with a directory or remove it and tag a new release, then run livery update", filepath.Join(dir, "teams"), err)
+		return manifest, nil, exit.Environmentf("cannot read %s: %v; if teams in the shared repository is a file, replace it with a directory or remove it and tag a new release, then run livery update", filepath.Join(dir, "teams"), err)
 	}
 	var teams []string
 	for _, e := range entries {
@@ -254,18 +258,32 @@ func inspectSource(dir string) ([]string, error) {
 		}
 	}
 	sort.Strings(teams)
-	return teams, nil
+	return manifest, teams, nil
 }
 
 // Teams resolves the source and returns the team names under teams/, sorted.
 func Teams(f *Fetcher, env adapter.Env, cfg config.Config, old lock.Lock) ([]string, error) {
-	res, err := f.resolve(env, cfg, old)
+	_, teams, err := sourceTeams(f, env, cfg, old)
+	return teams, err
+}
+
+// SetupTeams checks bundle compatibility before setup discovers harnesses and asks for teams.
+func SetupTeams(f *Fetcher, env adapter.Env, cfg config.Config, old lock.Lock, version string) ([]string, error) {
+	manifest, teams, err := sourceTeams(f, env, cfg, old)
 	if err != nil {
 		return nil, err
 	}
+	return teams, checkInstallCompatibility(f, manifest, env, cfg.Harnesses, version)
+}
+
+func sourceTeams(f *Fetcher, env adapter.Env, cfg config.Config, old lock.Lock) (content.Manifest, []string, error) {
+	res, err := f.resolve(env, cfg, old)
+	if err != nil {
+		return content.Manifest{}, nil, err
+	}
 	dir, cleanup, err := source.Export(paths.CacheDir(env), res)
 	if err != nil {
-		return nil, err
+		return content.Manifest{}, nil, err
 	}
 	defer cleanup()
 	return inspectSource(dir)
@@ -291,7 +309,7 @@ func prepare(f *Fetcher, env adapter.Env, version string, cfg config.Config, ado
 	if err != nil {
 		return p, err
 	}
-	base, teams, err := prepareSource(f, env, &p, old)
+	base, teams, err := prepareSource(f, env, &p, old, version)
 	if err != nil {
 		return p, err
 	}
@@ -415,7 +433,7 @@ func MissingTeam(src string, wanted, found []string) string {
 }
 
 // prepareSource resolves and exports the source of p.Config and loads its base and chosen teams.
-func prepareSource(f *Fetcher, env adapter.Env, p *Prepared, old lock.Lock) ([]content.Item, [][]content.Item, error) {
+func prepareSource(f *Fetcher, env adapter.Env, p *Prepared, old lock.Lock, version string) ([]content.Item, [][]content.Item, error) {
 	cfg := p.Config
 	res, err := f.resolve(env, cfg, old)
 	p.Resolved = res
@@ -427,8 +445,11 @@ func prepareSource(f *Fetcher, env adapter.Env, p *Prepared, old lock.Lock) ([]c
 		return nil, nil, err
 	}
 	defer cleanup()
-	found, err := inspectSource(dir)
+	manifest, found, err := inspectSource(dir)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := checkInstallCompatibility(f, manifest, env, cfg.Harnesses, version); err != nil {
 		return nil, nil, err
 	}
 	p.Teams = found
@@ -478,7 +499,7 @@ func Catalog(env adapter.Env, address, channel, retry string) (SourceCatalog, er
 		return c, err
 	}
 	defer cleanup()
-	teams, err := inspectSource(dir)
+	_, teams, err := inspectSource(dir)
 	if err != nil {
 		return c, err
 	}
