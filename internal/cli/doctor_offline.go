@@ -46,11 +46,13 @@ func doctorOffline(stdout io.Writer, env adapter.Env) error {
 	r.line("ok", "lock", path, "")
 	var keys []adapter.EntryKeys
 	var formats []adapter.ListFormat
+	var jsoncPaths []string
 	for _, a := range engine.Adapters() {
 		keys = append(keys, a.EntryKeys(env)...)
 		formats = append(formats, adapter.ListFormatsOf(a, env)...)
+		jsoncPaths = append(jsoncPaths, adapter.JSONCPathsOf(a, env)...)
 	}
-	findings, unknownModes := apply.VerifyProject(env.Project, l, keys, formats)
+	findings, unknownModes := apply.VerifyProject(env.Project, l, keys, formats, jsoncPaths)
 	for _, finding := range findings {
 		r.line("finding", "drift", finding, "restore the committed content or run "+refresh)
 	}

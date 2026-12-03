@@ -52,7 +52,7 @@ func uninstall(args []string, stdout io.Writer, env adapter.Env) error {
 	}
 	var plans []adapter.Plan
 	for _, a := range engine.Adapters() {
-		plans = append(plans, adapter.Plan{Root: a.Root(env), EntryKeys: a.EntryKeys(env), ListFormats: adapter.ListFormatsOf(a, env)})
+		plans = append(plans, adapter.Plan{Root: a.Root(env), EntryKeys: a.EntryKeys(env), ListFormats: adapter.ListFormatsOf(a, env), JSONCPaths: adapter.JSONCPathsOf(a, env)})
 	}
 	res, err := apply.Compute(plans, old, lock.Lock{}, lock.ScopeOf(env), "uninstall", false)
 	if err != nil {

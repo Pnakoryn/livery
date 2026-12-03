@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Pnakoryn/livery/internal/exit"
+	"github.com/Pnakoryn/livery/internal/jsonc"
 	"github.com/Pnakoryn/livery/internal/lock"
 )
 
@@ -256,7 +257,7 @@ func changedTargets(r Result) ([]string, error) {
 		case a.Op == SetEntry || a.Op == UnsetEntry || a.Op == Adopt:
 			d, ok := docs[a.Path]
 			if !ok {
-				d = readDoc(a.Path, r.linkRoots(), r.bound())
+				d = readDoc(a.Path, r)
 				docs[a.Path] = d
 			}
 			same = sameEntry(d, a)
@@ -272,8 +273,8 @@ func changedTargets(r Result) ([]string, error) {
 
 // readDoc reads the shared JSON file path as Compute does; nil when it is behind a link, is
 // not a regular file, or cannot be read or parsed. A missing file is an empty document.
-func readDoc(path string, roots []string, home string) *Doc {
-	if linkedElement(path, roots, home) != "" {
+func readDoc(path string, r Result) *Doc {
+	if linkedElement(path, r.linkRoots(), r.bound()) != "" {
 		return nil
 	}
 	fi, err := os.Lstat(path)
@@ -287,7 +288,7 @@ func readDoc(path string, roots []string, home string) *Doc {
 	if err != nil {
 		return nil
 	}
-	d, err := ParseDoc(path, data)
+	d, err := parseSettings(path, data, r.jsoncPaths[path])
 	if err != nil {
 		return nil
 	}
@@ -357,7 +358,7 @@ func applyEntries(path string, actions []Action, r Result) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return exit.Environmentf("%s: cannot read: %v; check its permissions, then run %s", path, err, r.UpdateCmd())
 	}
-	d, err := ParseDoc(path, data)
+	d, err := parseSettings(path, data, r.jsoncPaths[path])
 	if err != nil {
 		return err
 	}
@@ -373,6 +374,13 @@ func applyEntries(path string, actions []Action, r Result) error {
 	empty, err := mutateDoc(d, actions)
 	if err != nil {
 		return err
+	}
+	if r.jsoncPaths[path] {
+		output, err := jsonc.Rewrite(data, compact(d.members))
+		if err != nil {
+			return exit.Findingf("%s: cannot edit JSONC (%v); fix the file, then run %s", path, err, r.UpdateCmd())
+		}
+		return writeAtomic(path, output, mode, r.UpdateCmd(), nil)
 	}
 	if empty {
 		return removeFile(path, r.Roots, r.Project, r.UpdateCmd(), nil)

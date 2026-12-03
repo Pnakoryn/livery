@@ -334,7 +334,7 @@ func render(env adapter.Env, p *Prepared, base []content.Item, teams [][]content
 	var plans []adapter.Plan
 	for _, a := range Adapters() {
 		if !slices.Contains(harnesses, a.Name()) {
-			plans = append(plans, adapter.Plan{Root: a.Root(env), EntryKeys: a.EntryKeys(env), ListFormats: adapter.ListFormatsOf(a, env)})
+			plans = append(plans, adapter.Plan{Root: a.Root(env), EntryKeys: a.EntryKeys(env), ListFormats: adapter.ListFormatsOf(a, env), JSONCPaths: adapter.JSONCPathsOf(a, env)})
 			continue
 		}
 		plan, err := a.Render(items, env)
@@ -346,6 +346,7 @@ func render(env adapter.Env, p *Prepared, base []content.Item, teams [][]content
 		}
 		plan.EntryKeys = a.EntryKeys(env)
 		plan.ListFormats = adapter.ListFormatsOf(a, env)
+		plan.JSONCPaths = adapter.JSONCPathsOf(a, env)
 		plans = append(plans, plan)
 		p.Notes = append(p.Notes, plan.Notes...)
 	}

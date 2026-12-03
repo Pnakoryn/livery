@@ -72,8 +72,9 @@ type Result struct {
 	Project string
 	// Command is the livery command the run is, named by hints that retry it ("uninstall");
 	// empty means "update".
-	Command string
-	adopt   bool
+	Command    string
+	adopt      bool
+	jsoncPaths map[string]bool
 }
 
 // ProjectArg is " --project" when project is a project root, else "": the suffix of a hint that
@@ -166,7 +167,11 @@ func Compute(plans []adapter.Plan, old lock.Lock, meta lock.Lock, scope lock.Sco
 	}
 
 	roots := map[string]bool{}
+	res.jsoncPaths = map[string]bool{}
 	for _, p := range plans {
+		for _, path := range p.JSONCPaths {
+			res.jsoncPaths[filepath.Clean(path)] = true
+		}
 		if p.Root != "" && !roots[p.Root] {
 			roots[p.Root] = true
 			res.Roots = append(res.Roots, p.Root)

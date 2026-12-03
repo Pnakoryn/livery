@@ -119,3 +119,19 @@ Contributions are under the Apache License 2.0, the license of the repository
 ## Releases
 
 See [docs/release.md](docs/release.md). Cutting a release is the maintainer's job.
+
+### OpenCode JSONC compatibility
+
+The OpenCode JSONC journey covers the machine configuration and both project configuration
+locations. To also load the resulting files with OpenCode v2.4.4, run the journey with an
+absolute path to that version of the binary. OpenCode uses a temporary home and a private
+loopback server for this check.
+
+```sh
+LIVERY_TEST_OPENCODE=/absolute/path/to/opencode go test -tags e2e ./e2e -run '^TestJourneyOpencodeJSONC$' -count=1
+```
+
+The runtime check inspects OpenCode's parsed configuration for local and remote MCP servers,
+the user's settings, and the instruction glob. The fixture includes a Go instruction with file
+patterns. Livery reports that it applies to every file and registers it in the global
+`instructions` list.

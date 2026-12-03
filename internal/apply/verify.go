@@ -3,6 +3,7 @@ package apply
 import (
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 
 	"github.com/Pnakoryn/livery/internal/adapter"
@@ -11,7 +12,7 @@ import (
 
 // VerifyProject compares a validated project lock against the working tree. It returns
 // all drift and the number of files whose executable bit is absent from the lock.
-func VerifyProject(project string, l lock.Lock, entryKeys []adapter.EntryKeys, formats []adapter.ListFormat) (findings []string, unknownModes int) {
+func VerifyProject(project string, l lock.Lock, entryKeys []adapter.EntryKeys, formats []adapter.ListFormat, jsoncPaths []string) (findings []string, unknownModes int) {
 	scope := lock.Scope{Project: project}
 	read := func(p string) ([]byte, bool, bool) {
 		path := scope.Load(p)
@@ -52,6 +53,10 @@ func VerifyProject(project string, l lock.Lock, entryKeys []adapter.EntryKeys, f
 	for _, k := range entryKeys {
 		keys[entryObject{k.Path, k.Key}] = append([]string{}, k.Keys...)
 	}
+	allowJSONC := map[string]bool{}
+	for _, path := range jsoncPaths {
+		allowJSONC[filepath.Clean(path)] = true
+	}
 	docs := map[string]*Doc{}
 	merged := slices.Clone(l.Merged)
 	lock.SortMerged(merged)
@@ -60,7 +65,7 @@ func VerifyProject(project string, l lock.Lock, entryKeys []adapter.EntryKeys, f
 		if !seen {
 			if data, _, ok := read(m.Path); ok {
 				var err error
-				d, err = ParseDoc(m.Path, data)
+				d, err = parseSettings(m.Path, data, allowJSONC[scope.Load(m.Path)])
 				if err != nil {
 					findings = append(findings, err.Error())
 				}
