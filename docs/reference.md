@@ -59,6 +59,10 @@ Use `livery setup --strict` or `livery update --strict` for coordinated installs
 reports conflicting destinations, missing owned files and map entries, missing or modified
 owned list elements, changed project executable bits, and local edits that would be kept.
 It exits 1 on findings before writing installed files, shared settings, config, or the lock.
+Strict preflight accepts owned content that already matches the incoming release, even if
+`livery doctor --project --offline` reports it as modified against the previous lock.
+On a successful apply, Livery keeps that content in place, retains ownership, and records
+the incoming checksum in the lock alongside the other release changes.
 Matching unowned content can stay in place, and `--adopt` can take ownership of it. Add
 `--plan` to see the proposed changes alongside the findings.
 
