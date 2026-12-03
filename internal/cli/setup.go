@@ -63,9 +63,9 @@ func setup(args []string, stdin io.Reader, stdout io.Writer, env adapter.Env, in
 
 // setupRun is one run of setup: its flags, where it works and what it learned on the way.
 type setupRun struct {
-	src, channel, expectCommit string
-	teams, harnesses           listFlag
-	plan, project, adopt       bool
+	src, channel, expectCommit   string
+	teams, harnesses             listFlag
+	plan, project, adopt, strict bool
 
 	in          *bufio.Reader
 	stdout      io.Writer
@@ -95,6 +95,7 @@ func parseSetup(args []string, stdin io.Reader, stdout io.Writer, env adapter.En
 	fs.Var(&s.teams, "team", "`name` team to install; repeat for several; replaces the saved list; --team \"\" for none")
 	fs.Var(&s.harnesses, "harness", "`name` coding agent to set up: "+orList(engine.Names())+"; repeat for several; replaces the saved list")
 	fs.BoolVar(&s.plan, "plan", false, "show the change and write nothing")
+	fs.BoolVar(&s.strict, "strict", false, strictHelp)
 	fs.BoolVar(&s.adopt, "adopt", false, adoptionHelp)
 	project := projectFlag(fs, "set up the project around the working directory")
 	if err := parseFlags("setup", fs, args); err != nil {
@@ -285,14 +286,14 @@ func (s *setupRun) showPlan(cfg config.Config) error {
 		return err
 	}
 	_, _ = fmt.Fprintf(s.stdout, "config  would save %s: %s\n", s.path, line.Bytes())
-	_, err = prepareChange(s.fetcher, "setup", cfg, true, s.adopt, s.stdout, s.env)
+	_, err = prepareChange(s.fetcher, "setup", cfg, true, s.adopt, s.strict, s.stdout, s.env)
 	return err
 }
 
 // apply prepares and reports the change, asks "Apply?" when setup asked a question before,
 // then saves the config and applies the change. A no writes nothing.
 func (s *setupRun) apply(cfg config.Config) error {
-	c, err := prepareChange(s.fetcher, "setup", cfg, false, s.adopt, s.stdout, s.env)
+	c, err := prepareChange(s.fetcher, "setup", cfg, false, s.adopt, s.strict, s.stdout, s.env)
 	if err != nil {
 		return err
 	}
@@ -319,7 +320,7 @@ func (s *setupRun) apply(cfg config.Config) error {
 
 // confirm points to the full diff and asks "Apply?"; it returns true for yes.
 func (s *setupRun) confirm(cfg config.Config) (bool, error) {
-	_, _ = fmt.Fprintf(s.stdout, "full diff: %s\n", planCommand("setup", cfg, s.env, s.adopt))
+	_, _ = fmt.Fprintf(s.stdout, "full diff: %s\n", planCommand("setup", cfg, s.env, s.adopt, s.strict))
 	v, err := ask("setup", s.in, s.stdout, "Apply? [Y/n] ", "pass --plan", func(a string) (string, bool) {
 		switch a {
 		case "", "y", "Y":

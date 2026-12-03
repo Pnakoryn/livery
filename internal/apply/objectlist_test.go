@@ -110,16 +110,16 @@ func TestObjectElementNewFileRemovedOnUninstall(t *testing.T) {
 	gone(t, path)
 }
 
-// A hook element that is gone is added again; a user's element that differs is left alone.
-func TestObjectElementEditedByUserIsAddedAgain(t *testing.T) {
+// An edited hook has a new identity. Keep its ownership record and report a partial install.
+func TestObjectElementEditedByUserIsKept(t *testing.T) {
 	home := t.TempDir()
 	path := filepath.Join(home, ".h", "settings.json")
 	res := run(t, entryPlan(home, guardEntry(path)), lock.Lock{}, home)
 	put(t, path, `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"guard.sh","timeout":99}]}]}}`)
 	res = run(t, entryPlan(home, guardEntry(path)), res.Lock, home)
 	data, _ := os.ReadFile(path)
-	if n := strings.Count(string(data), "guard.sh"); n != 2 {
-		t.Errorf("want the user's group and livery's, got %d:\n%s", n, data)
+	if n := strings.Count(string(data), "guard.sh"); n != 1 || !res.Lock.Partial {
+		t.Errorf("want only the edited group and a partial lock, got %+v and %s", res.Lock, data)
 	}
 }
 

@@ -239,7 +239,9 @@ func (d *doctorRun) checkMissing(p engine.Prepared) {
 		return
 	}
 	for _, a := range p.Result.Actions {
-		if a.Missing {
+		if a.Op == apply.MissingEntry {
+			d.line("finding", "missing or modified", d.subject(a), "restore the recorded list element, then run livery update --project --strict")
+		} else if a.Missing {
 			d.line("finding", "missing", d.subject(a), "livery update --project")
 		}
 	}

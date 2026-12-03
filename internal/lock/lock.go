@@ -32,7 +32,9 @@ type Merged struct {
 }
 
 // Schema is the lock format this livery reads and writes.
-const Schema = 3
+const Schema = 4
+
+const executableSchema = 3
 
 // checksumSchema is sufficient for locks without executable-bit records.
 const checksumSchema = 2
@@ -43,12 +45,14 @@ var ErrNewer = errors.New("lock written by a newer livery")
 
 // Lock is the lock file. Paths under home are stored as "~/...".
 type Lock struct {
-	Schema    int               `json:"schema"`
-	Livery    string            `json:"livery"`
-	Source    string            `json:"source"`
-	Channel   string            `json:"channel"`
-	Tag       string            `json:"tag,omitempty"`
-	Commit    string            `json:"commit"`
+	Schema  int    `json:"schema"`
+	Livery  string `json:"livery"`
+	Source  string `json:"source"`
+	Channel string `json:"channel"`
+	Tag     string `json:"tag,omitempty"`
+	Commit  string `json:"commit"`
+	// Partial marks an inventory recorded when an install skipped or failed to apply changes.
+	Partial   bool              `json:"partial,omitempty"`
 	Teams     []string          `json:"teams"`
 	Harnesses []string          `json:"harnesses"`
 	Files     map[string]string `json:"files"`
@@ -171,6 +175,9 @@ func SortMerged(allMerged []Merged) {
 func (l Lock) encode() ([]byte, error) {
 	l.Schema = checksumSchema
 	if len(l.Executable) > 0 {
+		l.Schema = executableSchema
+	}
+	if l.Partial {
 		l.Schema = Schema
 	}
 	if l.Teams == nil {
