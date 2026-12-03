@@ -125,7 +125,7 @@ stops. Developers follow a **channel**:
 | `next` | the newest commit on the default branch |
 | `vX.Y.Z` | exactly that release |
 
-Run `livery check` (below) before you tag.
+Run the [release candidate checks](#release-candidate-ci) before you publish the tag.
 
 ## livery check
 
@@ -167,6 +167,121 @@ ok       secrets: 13 files scanned
   binary file that is not a secret (an image, say) is accepted by listing it in `secrets-allow` as
   above; the fingerprint is derived from its path. `livery import` applies the same rule and names
   the line to add. There is no size limit: large text files are scanned in full.
+
+## Check a Git ref
+
+`livery check --ref REF [DIR]` resolves a commit, branch or tag in a local Git repository and
+prints the full commit ID and Livery version. For example, run `livery check --ref HEAD .`
+after committing the changes. The command uses a temporary bare repository and the same
+`git archive` and extraction code as setup. It makes no remote fetches and removes the
+temporary files when it finishes.
+
+Git applies `export-ignore` and `export-subst` from the commit's `.gitattributes`.
+Checkout files, unstaged attributes, and the checkout repository's `info/attributes`
+are outside this export. Git's system and user attributes can still apply, so use the same
+Git environment for checking and installing. The check validates and scans the exported `livery.json`, `base/`
+and `teams/`, using an exported root `secrets-allow` file if present. Keep that file in the
+export if it covers an installable file. Run `livery check .` separately to scan the entire
+working tree, including unpublished and ignored files.
+
+## Release candidate CI
+
+Run this Bash step in the **bundle repository**, after fetching the candidate commit and
+release tags. Use a pinned Livery binary and install `git`, `jq` and the harness versions your
+bundle supports. Set `CANDIDATE_COMMIT` to the full commit ID supplied by CI, `CANDIDATE_TAG`
+to the intended new release tag and `PREVIOUS_TAG` to the last published release. On a first
+release leave `PREVIOUS_TAG` unset. Set `BUNDLE_SMOKE` to the absolute path of your bundle's
+live harness test script. Archive `bundle-validation.log` with the job results.
+
+The step stages the release tag in a disposable mirror, so you can test the actual tag before
+publishing it. Keep the staged tag in place for both the check and setup, since Git substitutions
+can use tag or branch names. Publish the release tag only after the step passes, using the
+recorded commit ID.
+
+```bash
+set -euo pipefail
+exec </dev/null
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+log="$PWD/bundle-validation.log"
+bundle="$scratch/bundle.git"
+livery=$(command -v livery)
+git clone --mirror --no-local . "$bundle"
+candidate=$(git -C "$bundle" rev-parse --verify "${CANDIDATE_COMMIT}^{commit}")
+test "$candidate" = "$CANDIDATE_COMMIT"
+git -C "$bundle" -c tag.gpgSign=false tag "$CANDIDATE_TAG" "$candidate"
+
+"$livery" version | tee "$log"
+printf 'candidate %s %s\n' "$CANDIDATE_TAG" "$candidate" | tee -a "$log"
+# Give the check and both installs the same isolated Git attribute configuration.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1
+(
+  export HOME="$scratch/check-home" XDG_CONFIG_HOME="$scratch/check-home/.config"
+  mkdir -p "$HOME"
+  "$livery" check --ref "refs/tags/$CANDIDATE_TAG" "$bundle"
+) | tee -a "$log"
+
+for scope in machine project; do (
+  export HOME="$scratch/$scope/home"
+  export XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache"
+  export XDG_STATE_HOME="$HOME/.local/state" XDG_DATA_HOME="$HOME/.local/share"
+  unset KIRO_HOME CLAUDE_CONFIG_DIR
+  mkdir -p "$HOME" "$scratch/$scope/work"
+  cd "$scratch/$scope/work"
+
+  flags=()
+  lock="$XDG_CONFIG_HOME/livery/lock.json"
+  settings="$HOME/.claude.json"
+  if [[ "$scope" == project ]]; then
+    git init -q -b main
+    flags=(--project)
+    lock=".livery/lock.json"
+    settings=".mcp.json"
+  fi
+
+  # Use a server name reserved for this test in both bundle versions.
+  printf '%s\n' '{"mcpServers":{"ci-personal":{"type":"stdio","command":"true","args":[]}}}' > "$settings"
+  assert_personal() {
+    jq -e '.mcpServers["ci-personal"] == {"type":"stdio","command":"true","args":[]}' "$settings"
+  }
+  setup=("$livery" setup "${flags[@]}" --source "$bundle"
+         --harness claude --harness kiro --harness opencode --team "")
+  if [[ -n "${PREVIOUS_TAG:-}" ]]; then
+    previous=$(git -C "$bundle" rev-parse --verify "refs/tags/${PREVIOUS_TAG}^{commit}")
+    test "$previous" != "$candidate"
+    "${setup[@]}" --channel "$PREVIOUS_TAG" --expect-commit "$previous"
+    jq -e --arg commit "$previous" '.commit == $commit' "$lock"
+    assert_personal
+  fi
+
+  "${setup[@]}" --channel "$CANDIDATE_TAG" --expect-commit "$candidate"
+  jq -e --arg commit "$candidate" '.commit == $commit' "$lock"
+  assert_personal
+  if [[ "$scope" == project ]]; then
+    "$livery" doctor --project --offline
+  else
+    "$livery" doctor
+  fi
+
+  "$BUNDLE_SMOKE" "$scope" "$candidate"
+  "$livery" uninstall "${flags[@]}"
+  test ! -e "$lock"
+  assert_personal
+); done
+```
+
+Set the harness and team flags to the combinations your bundle ships. Repeat the job for each
+supported combination, including a run without `PREVIOUS_TAG` to exercise a fresh candidate
+install. Extend the preservation assertion to settings your bundle merges, such as a user's
+Claude Code hooks or deny rules. With `PREVIOUS_TAG` set, the second setup upgrades the existing
+install by changing its saved pin.
+
+Keep the live smoke script in the bundle repository. It runs in the scratch working directory
+with the test home and receives the scope and full candidate commit. Have it record harness
+versions, start each supported harness, and assert that it discovers the expected skills and
+instructions, accepts MCP configuration, and runs bundle hooks against harmless fixtures where
+applicable. Use the bundle's own fixtures and test credentials for any external dependencies.
+A failed live check should fail the release job.
 
 ## CI
 

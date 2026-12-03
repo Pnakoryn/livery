@@ -28,7 +28,7 @@ One name per thing, in the docs, the help and the messages.
 | `uninstall` | remove what livery installed and you did not change; keep the config |
 | `import` | write a harness folder into a shared repository folder; never commits |
 | `list` | show the teams and items a shared repository offers, or with `--installed` what is installed |
-| `check` | validate a shared repository folder and scan it for secrets |
+| `check` | validate and scan a shared repository working tree or Git export (`--ref REF`) |
 | `doctor` | one line per check, exit 1 on a finding. Use `--project --offline` to verify the committed install from the lock without fetching the source |
 | `version` | print the version |
 

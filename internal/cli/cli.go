@@ -102,9 +102,9 @@ var commandHelp = map[string]cmdHelp{
 		examples: []string{"livery list", "livery list --source git@example.com:team/agent-setup.git --channel next"},
 	},
 	"check": {
-		usage:    "livery check [DIR]",
+		usage:    "livery check [--ref REF] [DIR]",
 		desc:     "Validate a shared repository folder (default: the working directory) and scan it for secrets.",
-		examples: []string{"livery check", "livery check ~/src/agent-setup"},
+		examples: []string{"livery check", "livery check --ref HEAD ~/src/agent-setup"},
 	},
 	"doctor": {
 		usage:    "livery doctor [flags]",

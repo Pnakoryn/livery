@@ -233,8 +233,7 @@ func Resolve(cacheDir, source, channel, retry string) (Resolved, error) {
 			return Resolved{}, exit.Environmentf("cannot create cache %s: %s; check the directory permissions, then run %s", repo, gitReason(se), retry)
 		}
 	}
-	if _, se, err := runGit(repo, "fetch", "--prune", "--force", "-q", source,
-		"+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"); err != nil {
+	if se, err := fetchRefs(repo, source); err != nil {
 		if local {
 			return Resolved{}, exit.Environmentf("cannot fetch source %s: %s; a shared repository folder needs a commit and a tag: in that folder run git init -b main, git add -A, git commit -m \"first release\", git tag v0.1.0; then run %s", source, gitReason(se), retry)
 		}
@@ -284,6 +283,13 @@ func Resolve(cacheDir, source, channel, retry string) (Resolved, error) {
 	return res, nil
 }
 
+// fetchRefs mirrors the source branches and tags into a bare repository.
+func fetchRefs(repo, source string) (string, error) {
+	_, stderr, err := runGit(repo, "fetch", "--prune", "--force", "-q", "--", source,
+		"+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*")
+	return stderr, err
+}
+
 // ErrNotCached is wrapped by the error Cached returns when the cache does not hold the commit.
 var ErrNotCached = errors.New("commit not in the cache")
 
@@ -326,10 +332,6 @@ func Export(cacheDir string, r Resolved) (dir string, err error) {
 	if _, err := os.Stat(dir); err == nil {
 		return dir, nil
 	}
-	gp, err := gitPath()
-	if err != nil {
-		return "", err
-	}
 	repo := filepath.Join(cacheDir, "src", cacheName(r.Source))
 	tmp := fmt.Sprintf("%s.tmp-%d", dir, os.Getpid())
 	if err := os.RemoveAll(tmp); err != nil {
@@ -343,27 +345,7 @@ func Export(cacheDir string, r Resolved) (dir string, err error) {
 		return "", e
 	}
 
-	cmd := exec.Command(gp, "--git-dir", repo, "archive", "--format=tar", r.Commit)
-	cmd.Env = GitEnv("GIT_TERMINAL_PROMPT=0")
-	var errb bytes.Buffer
-	cmd.Stderr = &errb
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return fail(exit.Environmentf("cannot run git archive: %v", err))
-	}
-	if err := cmd.Start(); err != nil {
-		return fail(exit.Environmentf("cannot run git archive: %v", err))
-	}
-	werr := extract(stdout, tmp)
-	_, _ = io.Copy(io.Discard, stdout)
-	cerr := cmd.Wait()
-	if werr != nil {
-		return fail(werr)
-	}
-	if cerr != nil {
-		return fail(exit.Environmentf("git archive of %s failed: %s; then run livery update", r.Commit, gitReason(errb.String())))
-	}
-	if err := chmodDirs(tmp); err != nil {
+	if err := archiveCommit(repo, r.Commit, tmp, false, "livery update"); err != nil {
 		return fail(err)
 	}
 	if err := os.Rename(tmp, dir); err != nil {
@@ -374,6 +356,34 @@ func Export(cacheDir string, r Resolved) (dir string, err error) {
 		return fail(exit.Environmentf("cannot move %s to %s: %v", tmp, dir, err))
 	}
 	return dir, nil
+}
+
+func archiveCommit(repo, commit, dir string, includeAllow bool, retry string) error {
+	gp, err := gitPath()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(gp, "--git-dir", repo, "archive", "--format=tar", commit)
+	cmd.Env = GitEnv("GIT_TERMINAL_PROMPT=0")
+	var errb bytes.Buffer
+	cmd.Stderr = &errb
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return exit.Environmentf("cannot run git archive for %s: %v; check git, then run %s", commit, err, retry)
+	}
+	if err := cmd.Start(); err != nil {
+		return exit.Environmentf("cannot run git archive for %s: %v; check git, then run %s", commit, err, retry)
+	}
+	werr := extract(stdout, dir, includeAllow)
+	_, _ = io.Copy(io.Discard, stdout)
+	cerr := cmd.Wait()
+	if werr != nil {
+		return werr
+	}
+	if cerr != nil {
+		return exit.Environmentf("git archive of %s failed: %s; check the repository, then run %s", commit, gitReason(errb.String()), retry)
+	}
+	return chmodDirs(dir)
 }
 
 // chmodDirs sets every directory below root (and root) to 0755, whatever the umask.
@@ -403,7 +413,7 @@ func unsafeName(name string) bool {
 	return false
 }
 
-func extract(r io.Reader, root string) error {
+func extract(r io.Reader, root string, includeAllow bool) error {
 	tr := tar.NewReader(r)
 	for {
 		h, err := tr.Next()
@@ -425,6 +435,13 @@ func extract(r io.Reader, root string) error {
 		}
 		switch strings.SplitN(clean, "/", 2)[0] {
 		case "livery.json", "base", "teams":
+		case "secrets-allow":
+			if !includeAllow {
+				continue
+			}
+			if clean != "secrets-allow" || h.Typeflag != tar.TypeReg {
+				return exit.Usagef("secrets-allow in the shared repository must be a regular file; replace it")
+			}
 		default:
 			continue
 		}
