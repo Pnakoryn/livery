@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -108,6 +109,37 @@ func TestJourneyOpencodeJSONC(t *testing.T) {
 	}
 }
 
+func TestJourneyOpencodeJSONCUninstallKeepsEmptyContainers(t *testing.T) {
+	j := newJourney(t)
+	j.cwd = t.TempDir()
+	cfg := filepath.Join(j.cwd, "opencode.jsonc")
+	const setting = `"username": "livery-fixture", // keep this comment`
+	writeFile(t, cfg, "{\n  "+setting+"\n}\n")
+
+	j.expect(0, "setup", "--project", "--source", j.src, "--harness", "opencode")
+	j.expect(0, "uninstall", "--project")
+
+	after := readFile(t, cfg)
+	j.has(after, setting)
+	plain, err := jsonc.Normalize([]byte(after))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings struct {
+		Instructions []string
+		MCP          struct {
+			Servers map[string]json.RawMessage
+		}
+	}
+	if err := json.Unmarshal(plain, &settings); err != nil {
+		t.Fatal(err)
+	}
+	if settings.Instructions == nil || len(settings.Instructions) != 0 ||
+		settings.MCP.Servers == nil || len(settings.MCP.Servers) != 0 {
+		t.Fatalf("want empty instructions and mcp.servers after uninstall:\n%s", after)
+	}
+}
+
 func checkJSONC(t *testing.T, data string, extra ...string) {
 	t.Helper()
 	plain, err := jsonc.Normalize([]byte(data))
@@ -145,9 +177,11 @@ func verifyOpencodeRuntime(t *testing.T, j *journey, xdg, cfg, updatedURL string
 			"XDG_DATA_HOME=" + j.path("data"), "XDG_CACHE_HOME=" + j.path("cache"),
 			"XDG_STATE_HOME=" + j.path("state"), "GITHUB_TOKEN=fixture-token",
 		}
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
 		out, err := cmd.Output()
 		if err != nil {
-			t.Fatalf("OpenCode %v: %v\n%s", args, err, out)
+			t.Fatalf("OpenCode %v: %v\n%s\n%s", args, err, out, stderr.String())
 		}
 		return out
 	}
