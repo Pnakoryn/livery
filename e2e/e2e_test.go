@@ -95,6 +95,11 @@ func copyTree(t *testing.T, from, to string) {
 // newSource creates a git repository from testdata/source, tagged v0.1.0, and returns its path.
 func newSource(t *testing.T) string {
 	t.Helper()
+	return newSourceWithFormat(t, "sha1")
+}
+
+func newSourceWithFormat(t *testing.T, format string) string {
+	t.Helper()
 	repo := filepath.Join(t.TempDir(), "source")
 	if err := os.MkdirAll(repo, 0o755); err != nil {
 		t.Fatal(err)
@@ -103,7 +108,7 @@ func newSource(t *testing.T) string {
 	if err := os.Chmod(filepath.Join(repo, "base/skills/review/scripts/check.sh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	git(t, repo, "init", "-q", "-b", "main")
+	git(t, repo, "init", "-q", "-b", "main", "--object-format="+format)
 	git(t, repo, "add", "-A")
 	git(t, repo, "commit", "-q", "-m", "v0.1.0")
 	git(t, repo, "tag", "v0.1.0")

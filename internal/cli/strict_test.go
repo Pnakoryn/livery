@@ -1,13 +1,81 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Pnakoryn/livery/internal/engine/enginetest"
+	"github.com/Pnakoryn/livery/internal/lock"
 )
+
+func TestStrictAcceptsOwnedEditMatchingIncomingRelease(t *testing.T) {
+	t.Parallel()
+	const (
+		skill      = ".claude/skills/review/SKILL.md"
+		helper     = ".claude/skills/review/helper.sh"
+		edit       = "skill v2\n"
+		helperText = "#!/bin/sh\necho v2\n"
+	)
+	env, project := projEnv(t)
+	src := enginetest.Source(t, files("skill v1\n"), "v1.0.0")
+	if code, out, errs := runSetup(t, env, "", false, "--project", "--strict", "--source", src, "--harness", "claude"); code != 0 {
+		t.Fatalf("initial setup: exit %d\n%s%s", code, out, errs)
+	}
+	strictWrite(t, project, skill, edit)
+	skillPath := filepath.Join(project, skill)
+	original, err := os.Stat(skillPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errs := runDoctor(t, env, "--project", "--offline"); code != 1 || !strings.Contains(out, skill+": content modified") {
+		t.Fatalf("doctor before setup: exit %d\n%s%s", code, out, errs)
+	}
+	v2 := files(edit)
+	v2["base/skills/review/helper.sh"] = helperText
+	enginetest.Commit(t, src, v2, "v1.1.0")
+
+	args := []string{"--project", "--strict", "--channel", "v1.1.0"}
+	before := strictSnapshot(t, project, skill, ".livery/config.json", ".livery/lock.json")
+	if code, out, errs := runSetup(t, env, "", false, append(args, "--plan")...); code != 0 {
+		t.Fatalf("strict plan: exit %d\n%s%s", code, out, errs)
+	}
+	before.check(t, project)
+	if _, err := os.Lstat(filepath.Join(project, helper)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("strict plan should leave helper absent: %v", err)
+	}
+
+	if code, out, errs := runSetup(t, env, "", false, args...); code != 0 {
+		t.Fatalf("strict apply: exit %d\n%s%s", code, out, errs)
+	}
+	current, err := os.Stat(skillPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(original, current) || strictRead(t, project, skill) != edit {
+		t.Error("strict apply replaced or changed the matching skill")
+	}
+	if got := strictRead(t, project, helper); got != helperText {
+		t.Errorf("helper content = %q, want %q", got, helperText)
+	}
+	l, found, err := lock.ReadIn(filepath.Join(project, ".livery/lock.json"), lock.Scope{Home: env.Home, Project: project})
+	if err != nil || !found {
+		t.Fatalf("read project lock: found %t, %v", found, err)
+	}
+	if l.Tag != "v1.1.0" || l.Channel != "v1.1.0" || l.Partial {
+		t.Errorf("project lock: tag %q, channel %q, partial %t", l.Tag, l.Channel, l.Partial)
+	}
+	for path, content := range map[string]string{skill: edit, helper: helperText} {
+		if got, want := l.Files[path], lock.Sum([]byte(content)); got != want {
+			t.Errorf("lock checksum for %s = %q, want %q", path, got, want)
+		}
+	}
+	if code, out, errs := runDoctor(t, env, "--project", "--offline"); code != 0 {
+		t.Fatalf("doctor after setup: exit %d\n%s%s", code, out, errs)
+	}
+}
 
 func TestStrictCoordinatedInstall(t *testing.T) {
 	t.Parallel()
@@ -228,6 +296,75 @@ func TestStrictReportsIndependentDestinationErrors(t *testing.T) {
 }
 
 const strictHook = `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":".claude/hooks/guard.sh","onFailure":"block","timeout":5}]}]}}`
+
+func TestMachineReportsMissingManagedHookRegistration(t *testing.T) {
+	t.Parallel()
+	const (
+		settings = ".claude/settings.json"
+		script   = ".claude/hooks/guard.sh"
+		bundled  = "base/claude/hooks/guard.sh"
+		fragment = "base/claude/settings/guard.json"
+	)
+	for _, name := range []string{"deleted", "manually replaced"} {
+		t.Run(name, func(t *testing.T) {
+			env := enginetest.Env(t)
+			v1 := files("skill v1\n")
+			v1[fragment] = strictHook
+			v1[bundled] = "#!/bin/sh\necho v1\n"
+			src := enginetest.Source(t, v1, "v0.1.0")
+			if code, out, errs := runSetup(t, env, "", false, "--source", src, "--harness", "claude"); code != 0 {
+				t.Fatalf("setup: exit %d\n%s%s", code, out, errs)
+			}
+			original := strictRead(t, env.Home, settings)
+			edited := `{"hooks":{"PreToolUse":[]}}`
+			if name == "manually replaced" {
+				edited = strings.Replace(original, "Bash", "Read", 1)
+			}
+			strictWrite(t, env.Home, settings, edited)
+			subject := "missing or modified: ~/" + settings + " hooks.PreToolUse["
+			checkDrift := func() {
+				t.Helper()
+				if code, out, errs := runUpdate(t, env); code != 1 || !strings.Contains(out, subject) {
+					t.Fatalf("update: exit %d\n%s%s", code, out, errs)
+				}
+				if got := strictRead(t, env.Home, settings); got != edited {
+					t.Errorf("update changed the hook list: %s", got)
+				}
+				if !readLock(t, env).Partial {
+					t.Error("update did not record a partial install")
+				}
+				code, out, errs := runDoctor(t, env)
+				if code != 1 || !strings.Contains(out, subject) || !strings.Contains(out, "restore the recorded list element, then run livery update") || strings.Contains(out, "up to date") {
+					t.Fatalf("doctor: exit %d\n%s%s", code, out, errs)
+				}
+			}
+			checkDrift()
+			const newScript = "#!/bin/sh\necho v2\n"
+			enginetest.Commit(t, src, map[string]string{
+				fragment: strings.Replace(strictHook, `"timeout":5`, `"timeout":8`, 1),
+				bundled:  newScript,
+			}, "v0.2.0")
+			checkDrift()
+			checkDrift()
+			if got := strictRead(t, env.Home, script); got != newScript {
+				t.Errorf("update did not install the new script: %q", got)
+			}
+			strictWrite(t, env.Home, settings, original)
+			if code, out, errs := runUpdate(t, env); code != 0 {
+				t.Fatalf("recovery update: exit %d\n%s%s", code, out, errs)
+			}
+			if got := strings.ReplaceAll(strictRead(t, env.Home, settings), " ", ""); !strings.Contains(got, `"timeout":8`) || strings.Count(got, `"command":`) != 1 {
+				t.Errorf("recovery did not install exactly the replacement hook: %s", got)
+			}
+			if readLock(t, env).Partial {
+				t.Error("recovery left the lock partial")
+			}
+			if code, out, errs := runDoctor(t, env); code != 0 {
+				t.Fatalf("doctor after recovery: exit %d\n%s%s", code, out, errs)
+			}
+		})
+	}
+}
 
 func TestOrdinaryProjectInstallReportsDeferredHookDriftUntilRestored(t *testing.T) {
 	t.Parallel()

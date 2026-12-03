@@ -53,7 +53,7 @@ func setup(args []string, stdin io.Reader, stdout io.Writer, env adapter.Env, in
 	}
 	cfg, err := s.resolveConfig()
 	if err != nil {
-		return err
+		return compatibilityPreview(err, cfg, s.adopt, s.strict)
 	}
 	if s.plan {
 		return s.showPlan(cfg)
@@ -154,7 +154,7 @@ func (s *setupRun) resolveConfig() (config.Config, error) {
 		return cfg, err
 	}
 	s.fetcher = &engine.Fetcher{Retry: setup}
-	teams, err := engine.Teams(s.fetcher, s.env, cfg, old)
+	teams, err := engine.SetupTeams(s.fetcher, s.env, cfg, old, version())
 	if err != nil {
 		return cfg, err
 	}
@@ -320,7 +320,7 @@ func (s *setupRun) apply(cfg config.Config) error {
 
 // confirm points to the full diff and asks "Apply?"; it returns true for yes.
 func (s *setupRun) confirm(cfg config.Config) (bool, error) {
-	_, _ = fmt.Fprintf(s.stdout, "full diff: %s\n", planCommand("setup", cfg, s.env, s.adopt, s.strict))
+	_, _ = fmt.Fprintf(s.stdout, "full diff: %s\n", planCommand("setup", cfg, s.env.Project != "", s.adopt, s.strict))
 	v, err := ask("setup", s.in, s.stdout, "Apply? [Y/n] ", "pass --plan", func(a string) (string, bool) {
 		switch a {
 		case "", "y", "Y":

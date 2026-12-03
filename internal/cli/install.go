@@ -20,9 +20,9 @@ import (
 )
 
 // planCommand is the complete command that shows the full diff of cfg without a terminal.
-func planCommand(command string, cfg config.Config, env adapter.Env, adopt, strict bool) string {
+func planCommand(command string, cfg config.Config, project, adopt, strict bool) string {
 	parts := []string{"livery", command}
-	if env.Project != "" {
+	if project {
 		parts = append(parts, "--project")
 	}
 	parts = append(parts, "--source", argQuote(cfg.Source))
@@ -86,7 +86,7 @@ func prepareChange(f *engine.Fetcher, command string, cfg config.Config, plan, a
 		retry := "livery update" + projectArg(env) + " --strict"
 		switch {
 		case command == "setup":
-			retry = strings.TrimSuffix(planCommand(command, cfg, env, adopt, true), " --plan")
+			retry = strings.TrimSuffix(planCommand(command, cfg, env.Project != "", adopt, true), " --plan")
 		case adopt:
 			retry += " --adopt"
 		}
@@ -96,13 +96,31 @@ func prepareChange(f *engine.Fetcher, command string, cfg config.Config, plan, a
 	}
 	if err != nil {
 		c.release()
-		return nil, err
+		return nil, compatibilityPreview(err, cfg, adopt, strict)
 	}
 	if err := c.report(command, plan, strict, stdout); err != nil {
 		c.release()
 		return nil, err
 	}
 	return c, nil
+}
+
+func compatibilityPreview(err error, cfg config.Config, adopt, strict bool) error {
+	var selection *engine.CompatibilitySelection
+	if !errors.As(err, &selection) {
+		return err
+	}
+	cfg.Harnesses = selection.Harnesses
+	preview := strings.TrimSuffix(planCommand("setup", cfg, selection.Project, adopt, strict), " --plan")
+	if cfg.Channel == "stable" {
+		// The destination scope may have saved a different channel.
+		preview += " --channel stable"
+	}
+	if len(cfg.Harnesses) == 0 {
+		return exit.Usagef("%s; choose a harness from %s and preview the selection: %s --harness HARNESS --plan",
+			selection, strings.Join(engine.Names(), ", "), preview)
+	}
+	return exit.Usagef("%s; preview a supported selection: %s --plan", selection, preview)
 }
 
 // report prints what prepareChange describes.
@@ -227,14 +245,14 @@ func applyChange(c *change, stdout io.Writer, env adapter.Env, hint string) erro
 	}
 	for _, a := range p.Result.Actions {
 		if a.Op == apply.MissingEntry {
-			return exit.Findingf("%s: restore the recorded state, then run %s",
+			return exit.Findingf("%s: missing or modified; restore the recorded list elements shown above, then run %s",
 				actionName(env, a), p.Result.UpdateCmd())
 		}
 	}
-	if len(c.edited) > 0 {
-		return exit.Findingf("%d edited by you, kept; the rest is applied", len(c.edited))
+	if len(c.edited) == 0 {
+		return nil
 	}
-	return nil
+	return exit.Findingf("%d edited by you, kept; the rest is applied", len(c.edited))
 }
 
 // setsEntry reports whether this run sets the entry of the MCP server name.

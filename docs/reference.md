@@ -29,14 +29,24 @@ One name per thing, in the docs, the help and the messages.
 | `import` | write a harness folder into a shared repository folder; never commits |
 | `list` | show the teams and items a shared repository offers, or with `--installed` what is installed |
 | `check` | validate and scan a shared repository working tree or Git export (`--ref REF`) |
-| `doctor` | one line per check, exit 1 on a finding. Use `--project --offline` to verify the committed install from the lock without fetching the source |
+| `doctor` | one line per check, exit 1 on a finding. Use `--project --offline` to verify saved project selections and owned content against the lock without fetching the source |
 | `version` | print the version |
 
-`livery doctor --project --offline` checks owned file contents and the owner execute bit
-tracked by Git, owned fields of JSON map entries, and list membership. A modified list element appears as missing
-or modified because its value identifies it. The check uses the lock in the working tree as
-its baseline. With older locks it reports any files whose executable mode cannot be verified.
-Use `livery update --project` to record the modes, then commit the updated lock.
+`livery doctor --project --offline` validates `.livery/config.json` and checks its source,
+channel, optional `expectCommit`, harness selection, and ordered team list against
+`.livery/lock.json`. If they disagree, restore the matching config from Git or run
+`livery update --project --strict` and commit the config, lock, and installed changes.
+The check works in a clean clone without the source, a source cache, Git, or harness binaries.
+
+The lock in the working tree provides the baseline for owned file contents, the owner execute
+bit tracked by Git, owned fields of JSON map entries, and list membership. A modified list
+element appears as missing or modified because its value identifies it. Identical files and
+entries kept as user-owned during installation are outside this baseline, so changes to them
+are invisible to offline doctor. Use `setup` or `update` with `--adopt` to take ownership of
+matches explicitly. Uninstall can remove adopted content.
+
+With older supported locks, offline doctor reports any owned files whose executable mode is
+unverified. Use `livery update --project` to record the modes, then commit the updated lock.
 
 Most commands take `--plan` (show the change, write nothing) and `--project` (work on the project
 around the working directory, not the machine). Other flags: `setup` takes `--source`,
@@ -49,6 +59,10 @@ Use `livery setup --strict` or `livery update --strict` for coordinated installs
 reports conflicting destinations, missing owned files and map entries, missing or modified
 owned list elements, changed project executable bits, and local edits that would be kept.
 It exits 1 on findings before writing installed files, shared settings, config, or the lock.
+Strict preflight accepts owned content that already matches the incoming release, even if
+`livery doctor --project --offline` reports it as modified against the previous lock.
+On a successful apply, Livery keeps that content in place, retains ownership, and records
+the incoming checksum in the lock alongside the other release changes.
 Matching unowned content can stay in place, and `--adopt` can take ownership of it. Add
 `--plan` to see the proposed changes alongside the findings.
 
@@ -117,11 +131,17 @@ creates `<project>/opencode.json`.
 On a machine, livery uses an existing `opencode.jsonc` in the opencode folder; without one it
 uses `opencode.json`.
 
+In both scopes, livery accepts line comments, block comments and trailing commas in
+`opencode.jsonc`. Edits preserve comments and unrelated settings, and malformed JSONC stops
+the run with exit 1. On uninstall, livery removes its managed entries and keeps the existing
+JSONC file, including any `instructions` array and `mcp.servers` object that become empty.
+Files named `opencode.json` require strict JSON.
+
 With `CLAUDE_CONFIG_DIR` set, the MCP servers go to `.claude.json` inside that folder. A relative
 value is taken from your home directory. livery changes only the entries it owns inside the JSON
-files. In a file indented with two spaces, the layout the harnesses write themselves, every byte
-outside the entries livery owns stays as it was. A file in another layout (tabs, four spaces, one
-line) is re-indented to two spaces on the first change; its values stay equal.
+files. In a strict JSON file indented with two spaces, every byte outside the entries livery owns
+stays as it was. A strict JSON file in another layout (tabs, four spaces, one line) is re-indented
+to two spaces on the first change and keeps the same values outside the managed entries.
 
 Symbolic links: a link is never followed, except that on a machine the harness folder itself
 (`~/.kiro`, `~/.claude`, `~/.config/opencode`) may be a link. In a project no link at all is
@@ -129,17 +149,14 @@ followed. A linked file is `kept, yours`; see [developers.md](developers.md#symb
 
 Limits of the opencode adapter:
 
-- livery edits strict JSON only. An `opencode.jsonc` with comments or trailing commas stops the run
-  with exit 1 ("not valid JSON"); remove the comments or keep the file valid JSON.
 - opencode has no file patterns for instructions: an instruction with `globs` applies to every file
   there, and `setup` and `update` print a `note` line for each.
 - opencode has no default values for variables: `${NAME}` becomes `{env:NAME}`, `${NAME:-x}` is an
   error.
 - Native files for opencode are not supported yet.
-- Needs opencode 2.3.2 or newer: that is the version the `mcp.servers` shape was checked with; older
-  versions are not tested. opencode 2.3.2 reads servers under `mcp.servers` and normalises servers
-  written directly under `mcp` to the same place.
-- livery always writes servers under `mcp.servers`. `livery import` reads both places.
+- livery targets OpenCode V2 and writes servers under `mcp.servers`. OpenCode 2.4.4 was verified
+  to load livery's instruction glob and MCP entries from an edited JSONC config.
+  `livery import` reads servers under `mcp.servers` or directly under `mcp`.
 
 ## Exit codes
 

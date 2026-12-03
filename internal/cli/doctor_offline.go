@@ -6,13 +6,17 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/Pnakoryn/livery/internal/adapter"
 	"github.com/Pnakoryn/livery/internal/apply"
+	"github.com/Pnakoryn/livery/internal/config"
 	"github.com/Pnakoryn/livery/internal/engine"
 	"github.com/Pnakoryn/livery/internal/exit"
 	"github.com/Pnakoryn/livery/internal/lock"
 	"github.com/Pnakoryn/livery/internal/paths"
+	"github.com/Pnakoryn/livery/internal/source"
 )
 
 func doctorOffline(stdout io.Writer, env adapter.Env) error {
@@ -23,6 +27,7 @@ func doctorOffline(stdout io.Writer, env adapter.Env) error {
 	if st, err := os.Lstat(env.Project); err != nil || !st.IsDir() {
 		return exit.Findingf("%s: project root must be a real directory; enter the project directly and run %s", env.Project, retry)
 	}
+	cfg, configOK := r.checkConfig(env)
 	if st, err := os.Lstat(path); err == nil && !st.Mode().IsRegular() {
 		r.line("finding", "lock", path+" is not a regular file", "restore it from git, then run "+retry)
 		return r.finish()
@@ -48,6 +53,9 @@ func doctorOffline(stdout io.Writer, env adapter.Env) error {
 	} else {
 		r.line("ok", "lock", path, "")
 	}
+	if configOK {
+		checkProjectSelections(&r, env, cfg, l)
+	}
 	var keys []adapter.EntryKeys
 	var formats []adapter.ListFormat
 	var jsoncPaths []string
@@ -69,6 +77,32 @@ func doctorOffline(stdout io.Writer, env adapter.Env) error {
 		r.line("ok", "drift", detail, "")
 	}
 	return r.finish()
+}
+
+func checkProjectSelections(r *report, env adapter.Env, cfg config.Config, l lock.Lock) {
+	var mismatches []string
+	if source.Canonical(cfg.Source) != source.Canonical(l.Source) {
+		mismatches = append(mismatches, "source")
+	}
+	if cfg.Channel != l.Channel || (source.ValidReleaseTag(cfg.Channel) && cfg.Channel != l.Tag) {
+		mismatches = append(mismatches, "channel")
+	}
+	if cfg.ExpectCommit != "" && !strings.EqualFold(cfg.ExpectCommit, l.Commit) {
+		mismatches = append(mismatches, "expectCommit")
+	}
+	if !slices.Equal(slices.Sorted(slices.Values(cfg.Harnesses)), slices.Sorted(slices.Values(l.Harnesses))) {
+		mismatches = append(mismatches, "harnesses")
+	}
+	if !slices.Equal(cfg.Teams, l.Teams) {
+		mismatches = append(mismatches, "teams")
+	}
+	if len(mismatches) > 0 {
+		r.line("finding", "selections",
+			fmt.Sprintf("%s disagrees with %s on %s", paths.ConfigFile(env), paths.LockFile(env), strings.Join(mismatches, ", ")),
+			"restore the matching config from git, or run livery update --project --strict and commit the config, lock and installed changes")
+		return
+	}
+	r.line("ok", "selections", "saved project selections match the lock", "")
 }
 
 func reportProjectModeCoverage(r *report, path string, unknownModes int) {

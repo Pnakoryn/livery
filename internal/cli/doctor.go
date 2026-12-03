@@ -25,7 +25,7 @@ import (
 func doctor(args []string, stdout io.Writer, env adapter.Env) error {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	project := projectFlag(fs, "check the project around the working directory")
-	offline := fs.Bool("offline", false, "verify the project lock and owned content without fetching the source (requires --project)")
+	offline := fs.Bool("offline", false, "verify saved project selections and owned content against the lock without fetching the source (requires --project)")
 	if err := parseFlags("doctor", fs, args); err != nil {
 		return err
 	}
@@ -47,7 +47,7 @@ func doctor(args []string, stdout io.Writer, env adapter.Env) error {
 	if !d.checkGit() {
 		return d.finish()
 	}
-	cfg, ok := d.checkConfig()
+	cfg, ok := d.checkConfig(env)
 	if !ok {
 		return d.finish()
 	}
@@ -60,10 +60,10 @@ func doctor(args []string, stdout io.Writer, env adapter.Env) error {
 	d.checkHooks(cfg, p)
 	d.checkEdited(p)
 	d.checkKeptYours(p)
-	d.checkMissing(p)
+	missingEntries := d.checkMissing(p)
 	d.showOverrides(p)
 	d.showUnset(p)
-	d.checkUpdate(p)
+	d.checkUpdate(p, missingEntries)
 	return d.finish()
 }
 
@@ -94,9 +94,9 @@ func (d *doctorRun) checkGit() bool {
 }
 
 // checkConfig reads and validates the config; ok is false when it is missing or wrong.
-func (d *doctorRun) checkConfig() (config.Config, bool) {
-	fix := "livery setup" + projectArg(d.env)
-	cfgPath := paths.ConfigFile(d.env)
+func (r *report) checkConfig(env adapter.Env) (config.Config, bool) {
+	fix := "livery setup" + projectArg(env)
+	cfgPath := paths.ConfigFile(env)
 	cfg, found, err := config.Load(cfgPath, fix)
 	if err == nil && !found {
 		err = fmt.Errorf("%s does not exist", cfgPath)
@@ -105,10 +105,10 @@ func (d *doctorRun) checkConfig() (config.Config, bool) {
 		err = cfg.Validate(cfgPath, engine.Names(), fix)
 	}
 	if err != nil {
-		d.line("finding", "config", exit.OneLine(err, " "), fix)
+		r.line("finding", "config", exit.OneLine(err, " "), fix)
 		return cfg, false
 	}
-	d.line("ok", "config", cfgPath, "")
+	r.line("ok", "config", cfgPath, "")
 	return cfg, true
 }
 
@@ -240,19 +240,23 @@ func (d *doctorRun) checkKeptYours(p engine.Prepared) {
 	}
 }
 
-// checkMissing shows installed files that are gone. In a project the installed files are
-// committed: a missing one is drift.
-func (d *doctorRun) checkMissing(p engine.Prepared) {
-	if !d.project() {
-		return
-	}
+// checkMissing reports deferred list entries in either scope and other missing content in
+// projects. It returns whether an owned list entry is blocking reconciliation.
+func (d *doctorRun) checkMissing(p engine.Prepared) bool {
+	missingEntries := false
 	for _, a := range p.Result.Actions {
 		if a.Op == apply.MissingEntry {
-			d.line("finding", "missing or modified", d.subject(a), "restore the recorded list element, then run livery update --project --strict")
-		} else if a.Missing {
+			missingEntries = true
+			retry := "livery update"
+			if d.project() {
+				retry += " --project --strict"
+			}
+			d.line("finding", "missing or modified", d.subject(a), "restore the recorded list element, then run "+retry)
+		} else if d.project() && a.Missing {
 			d.line("finding", "missing", d.subject(a), "livery update --project")
 		}
 	}
+	return missingEntries
 }
 
 // showOverrides shows the items one layer replaces in another.
@@ -271,7 +275,7 @@ func (d *doctorRun) showUnset(p engine.Prepared) {
 }
 
 // checkUpdate says whether livery update would change something.
-func (d *doctorRun) checkUpdate(p engine.Prepared) {
+func (d *doctorRun) checkUpdate(p engine.Prepared, missingEntries bool) {
 	installed := !d.lockBad && d.hasLock
 	old, tag, fix := d.old, p.Resolved.Tag, "livery update"+projectArg(d.env)
 	switch {
@@ -284,6 +288,8 @@ func (d *doctorRun) checkUpdate(p engine.Prepared) {
 		d.line("info", "update", "a newer commit is available", fix)
 	case p.Result.Changes():
 		d.line("info", "update", "changes pending", fix)
+	case missingEntries:
+		d.line("info", "update", "install incomplete", "")
 	default:
 		d.line("ok", "update", "up to date", "")
 	}

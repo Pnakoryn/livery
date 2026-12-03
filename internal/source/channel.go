@@ -69,8 +69,8 @@ func DefaultBranch(lsRemote string) (branch string, ok bool) {
 	return "", false
 }
 
-// releaseVersion parses a release tag into its numbers.
-func releaseVersion(t string) (v [3]int, ok bool) {
+// ReleaseVersion parses a release tag into its numbers.
+func ReleaseVersion(t string) (v [3]int, ok bool) {
 	m := releaseTagRe.FindStringSubmatch(t)
 	if m == nil {
 		return v, false
@@ -90,13 +90,13 @@ func releaseVersion(t string) (v [3]int, ok bool) {
 func ReleaseTags(tags []string) []string {
 	var out []string
 	for _, t := range tags {
-		if _, ok := releaseVersion(t); ok {
+		if _, ok := ReleaseVersion(t); ok {
 			out = append(out, t)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
-		a, _ := releaseVersion(out[i])
-		b, _ := releaseVersion(out[j])
+		a, _ := ReleaseVersion(out[i])
+		b, _ := ReleaseVersion(out[j])
 		for k := range a {
 			if a[k] != b[k] {
 				return a[k] > b[k]
@@ -109,8 +109,8 @@ func ReleaseTags(tags []string) []string {
 
 // Newer reports whether release tag a is newer than release tag b.
 func Newer(a, b string) bool {
-	va, ok1 := releaseVersion(a)
-	vb, ok2 := releaseVersion(b)
+	va, ok1 := ReleaseVersion(a)
+	vb, ok2 := ReleaseVersion(b)
 	if !ok1 || !ok2 {
 		return false
 	}

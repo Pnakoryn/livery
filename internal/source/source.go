@@ -1,13 +1,11 @@
 package source
 
 import (
-	"archive/tar"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -105,7 +103,7 @@ func runGit(dir string, args ...string) (stdout, stderr string, err error) {
 	}
 	cmd := exec.Command(gp, args...)
 	cmd.Dir = dir
-	cmd.Env = GitEnv("GIT_TERMINAL_PROMPT=0")
+	cmd.Env = GitEnv("GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1")
 	var out, errb bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errb
@@ -143,11 +141,34 @@ func ShortCommit(c string) string {
 
 // ValidCommit reports whether s is a full Git commit ID in hexadecimal.
 func ValidCommit(s string) bool {
-	if len(s) != sha256.Size*2 && len(s) != 40 {
-		return false
+	return objectFormat(s) != ""
+}
+
+func objectFormat(oid string) string {
+	var format string
+	switch len(oid) {
+	case 40:
+		format = "sha1"
+	case sha256.Size * 2:
+		format = "sha256"
+	default:
+		return ""
 	}
-	_, err := hex.DecodeString(s)
-	return err == nil
+	if _, err := hex.DecodeString(oid); err != nil {
+		return ""
+	}
+	return format
+}
+
+// advertisedFormat reads an object ID from git ls-remote output.
+func advertisedFormat(refs string) string {
+	for line := range strings.SplitSeq(refs, "\n") {
+		oid, _, ok := strings.Cut(line, "\t")
+		if format := objectFormat(oid); ok && format != "" {
+			return format
+		}
+	}
+	return "sha1" // An empty repository has no advertised object IDs.
 }
 
 // Canonical cleans absolute local paths and makes existing relative local paths absolute.
@@ -224,20 +245,34 @@ func Resolve(cacheDir, source, channel, retry string) (Resolved, error) {
 		}
 	}
 	source = Canonical(source)
+	fetchError := func(reason string) error {
+		if local {
+			return exit.Environmentf("cannot fetch source %s: %s; a shared repository folder needs a commit and a tag: in that folder run git init -b main, git add -A, git commit -m \"first release\", git tag v0.1.0; then run %s", source, reason, retry)
+		}
+		return exit.Environmentf("cannot fetch source %s: %s; check the address, your network and your git credentials (livery never lets git ask for a password: use an SSH address or a credential helper), then run %s", source, reason, retry)
+	}
 	repo := filepath.Join(cacheDir, "src", cacheName(source))
+	var refs string
+	var probed bool
 	if _, err := os.Stat(filepath.Join(repo, "HEAD")); err != nil {
 		if err := os.MkdirAll(repo, 0o755); err != nil {
 			return Resolved{}, exit.Environmentf("cannot create cache %s: %v; check the directory permissions, then run %s", repo, err, retry)
 		}
-		if _, se, err := runGit("", "init", "--bare", "-q", repo); err != nil {
+		out, se, err := runGit("", "ls-remote", "--symref", "--", source)
+		if err != nil {
+			return Resolved{}, fetchError(gitReason(se))
+		}
+		refs, probed = out, true
+		if _, se, err := runGit("", "init", "--bare", "-q", "--object-format="+advertisedFormat(refs), repo); err != nil {
 			return Resolved{}, exit.Environmentf("cannot create cache %s: %s; check the directory permissions, then run %s", repo, gitReason(se), retry)
 		}
 	}
 	if se, err := fetchRefs(repo, source); err != nil {
-		if local {
-			return Resolved{}, exit.Environmentf("cannot fetch source %s: %s; a shared repository folder needs a commit and a tag: in that folder run git init -b main, git add -A, git commit -m \"first release\", git tag v0.1.0; then run %s", source, gitReason(se), retry)
+		reason := gitReason(se)
+		if strings.Contains(reason, "mismatched algorithms") || strings.Contains(reason, "different hash algorithm") {
+			return Resolved{}, exit.Environmentf("cannot fetch source %s into cache %s: %s; remove the cache directory %s, then run %s", source, repo, reason, repo, retry)
 		}
-		return Resolved{}, exit.Environmentf("cannot fetch source %s: %s; check the address, your network and your git credentials (livery never lets git ask for a password: use an SSH address or a credential helper), then run %s", source, gitReason(se), retry)
+		return Resolved{}, fetchError(reason)
 	}
 
 	so, se, err := runGit(repo, "tag", "-l")
@@ -258,11 +293,13 @@ func Resolve(cacheDir, source, channel, retry string) (Resolved, error) {
 		res.Tag = res.Newest
 		ref = "refs/tags/" + res.Tag
 	case "next":
-		so, se, err := runGit("", "ls-remote", "--symref", source, "HEAD")
-		if err != nil {
-			return Resolved{}, exit.Environmentf("cannot read HEAD of source %s: %s; then run %s", source, gitReason(se), retry)
+		if !probed {
+			refs, se, err = runGit("", "ls-remote", "--symref", "--", source, "HEAD")
+			if err != nil {
+				return Resolved{}, exit.Environmentf("cannot read HEAD of source %s: %s; then run %s", source, gitReason(se), retry)
+			}
 		}
-		branch, ok := DefaultBranch(so)
+		branch, ok := DefaultBranch(refs)
 		if !ok {
 			return Resolved{}, exit.Findingf("%s: no default branch (HEAD is not a symbolic ref); check the shared repository", source)
 		}
@@ -339,134 +376,26 @@ func Export(cacheDir string, r Resolved) (dir string, cleanup func(), err error)
 		return "", nil, exit.Environmentf("cannot create %s: %v; check the cache permissions, then rerun livery", dir, err)
 	}
 	repo := filepath.Join(cacheDir, "src", cacheName(r.Source))
-	if err := archiveCommit(repo, r.Commit, dir, false, "livery update"); err != nil {
+	if err := exportCommit(repo, r.Commit, dir, false, "livery update"); err != nil {
 		cleanup()
 		return "", nil, err
 	}
 	return dir, cleanup, nil
 }
 
-func archiveCommit(repo, commit, dir string, includeAllow bool, retry string) error {
-	gp, err := gitPath()
-	if err != nil {
-		return err
-	}
-	cmd := exec.Command(gp, "--no-replace-objects", "--git-dir", repo, "archive", "--format=tar", commit)
-	cmd.Env = GitEnv("GIT_TERMINAL_PROMPT=0")
-	var errb bytes.Buffer
-	cmd.Stderr = &errb
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return exit.Environmentf("cannot run git archive for %s: %v; check git, then run %s", commit, err, retry)
-	}
-	if err := cmd.Start(); err != nil {
-		return exit.Environmentf("cannot run git archive for %s: %v; check git, then run %s", commit, err, retry)
-	}
-	werr := extract(stdout, dir, includeAllow)
-	_, _ = io.Copy(io.Discard, stdout)
-	cerr := cmd.Wait()
-	if werr != nil {
-		return werr
-	}
-	if cerr != nil {
-		return exit.Environmentf("git archive of %s failed: %s; check the repository, then run %s", commit, gitReason(errb.String()), retry)
-	}
-	return chmodDirs(dir)
-}
-
 // chmodDirs sets every directory below root (and root) to 0755, whatever the umask.
-func chmodDirs(root string) error {
+func chmodDirs(root, retry string) error {
 	return filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
-			return exit.Environmentf("cannot read %s: %v", p, err)
+			return exit.Environmentf("cannot read %s: %v; check permissions, then run %s", p, err, retry)
 		}
 		if d.IsDir() {
 			if err := os.Chmod(p, 0o755); err != nil {
-				return exit.Environmentf("cannot chmod %s: %v", p, err)
+				return exit.Environmentf("cannot chmod %s: %v; check permissions, then run %s", p, err, retry)
 			}
 		}
 		return nil
 	})
-}
-
-func unsafeName(name string) bool {
-	if name == "" || strings.HasPrefix(name, "/") || filepath.IsAbs(name) {
-		return true
-	}
-	for _, el := range strings.Split(name, "/") {
-		if el == ".." {
-			return true
-		}
-	}
-	return false
-}
-
-func extract(r io.Reader, root string, includeAllow bool) error {
-	tr := tar.NewReader(r)
-	for {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return exit.Environmentf("cannot read git archive: %v", err)
-		}
-		if h.Typeflag == tar.TypeXGlobalHeader {
-			continue
-		}
-		if unsafeName(h.Name) {
-			return exit.Usagef("unsafe path %q in the shared repository; remove it", h.Name)
-		}
-		clean := path.Clean(h.Name)
-		if clean == "." {
-			continue
-		}
-		switch strings.SplitN(clean, "/", 2)[0] {
-		case "livery.json", "base", "teams":
-		case "secrets-allow":
-			if !includeAllow {
-				continue
-			}
-			if clean != "secrets-allow" || h.Typeflag != tar.TypeReg {
-				return exit.Usagef("secrets-allow in the shared repository must be a regular file; replace it")
-			}
-		default:
-			continue
-		}
-		target := filepath.Join(root, filepath.FromSlash(clean))
-		switch h.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				return exit.Environmentf("cannot create %s: %v", target, err)
-			}
-		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return exit.Environmentf("cannot create %s: %v", filepath.Dir(target), err)
-			}
-			mode := os.FileMode(0o644)
-			if h.Mode&0o111 != 0 {
-				mode = 0o755
-			}
-			f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
-			if err != nil {
-				return exit.Environmentf("cannot write %s: %v", target, err)
-			}
-			_, cerr := io.Copy(f, tr)
-			if e := f.Close(); cerr == nil {
-				cerr = e
-			}
-			if cerr != nil {
-				return exit.Environmentf("cannot write %s: %v", target, cerr)
-			}
-			if err := os.Chmod(target, mode); err != nil {
-				return exit.Environmentf("cannot chmod %s: %v", target, err)
-			}
-		case tar.TypeSymlink, tar.TypeLink:
-			return exit.Usagef("%q in the shared repository is a link; links are not allowed, replace it with a regular file", h.Name)
-		default:
-			return exit.Usagef("%q in the shared repository has an unsupported file type; remove it", h.Name)
-		}
-	}
 }
 
 // unknownTag is the message for a channel tag the source does not have; releases is newest first.

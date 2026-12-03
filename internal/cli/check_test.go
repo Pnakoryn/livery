@@ -2,7 +2,6 @@ package cli
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -59,6 +58,60 @@ func TestCheckClean(t *testing.T) {
 		if !strings.Contains(out, w) {
 			t.Errorf("missing %q in %s", w, out)
 		}
+	}
+}
+
+func TestCheckDeclaredTeamOverlap(t *testing.T) {
+	t.Parallel()
+	dir := enginetest.Source(t, map[string]string{
+		"livery.json":                     `{"schema":1}`,
+		"teams/api/instructions/style.md": "API style\n",
+		"teams/web/instructions/style.md": "Web style\n",
+	}, "v0.1.0")
+	manifest := filepath.Join(dir, "livery.json")
+	const api = "team:api: instructions/style.md"
+	const web = "team:web: instructions/style.md"
+	if code, out := runCheck(t, dir); code != 0 || !hasAll(out, "info     team overlap:", api, web, "base and 2 teams render") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	env := enginetest.Env(t)
+	withKiro(t, env)
+	code, out, errs := runSetup(t, env, "", false, "--source", dir, "--harness", "kiro", "--team", "api", "--team", "web")
+	if code != 1 || !hasAll(errs, api, web, "same item in two teams") {
+		t.Fatalf("exit %d: %s%s", code, out, errs)
+	}
+	if err := os.WriteFile(manifest, []byte(`{"schema":1,"team_combinations":[["api","web"]]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := runCheck(t, dir); code != 1 || !hasAll(out, "finding  combine: with team combination api, web: "+api+" and "+web) {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+}
+
+func TestCheckTeamCombinationSettings(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	const webSettings = "teams/web/claude/settings/web.json"
+	const apiRule = `{"permissions":{"deny":["Read(.env)"]}}`
+	writeFiles(t, dir, map[string]string{
+		"livery.json":                        `{"schema":1,"supported_harnesses":["claude"],"team_combinations":[["api","web"]]}`,
+		"teams/api/claude/settings/api.json": apiRule,
+		webSettings:                          `{"permissions":{"deny":["Read(.env.local)"]}}`,
+	})
+	if code, out := runCheck(t, dir); code != 0 ||
+		!strings.Contains(out, "ok       render claude: base and 2 teams render (declared combinations rendered: 1)") ||
+		strings.Contains(out, "render kiro") || strings.Contains(out, "render opencode") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(webSettings)), []byte(apiRule), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := runCheck(t, dir); code != 1 || !hasAll(out,
+		"finding  render claude: with team combination api, web:",
+		`element "Read(.env)" of "permissions.deny" wanted twice`,
+		"team:api: claude/settings/api.json", "team:web: claude/settings/web.json",
+	) {
+		t.Fatalf("exit %d: %s", code, out)
 	}
 }
 
@@ -281,19 +334,17 @@ func TestCheckRefMatchesSetupExport(t *testing.T) {
 	repo := enginetest.Source(t, teamFiles(), "v0.1.0")
 	enginetest.Commit(t, repo, map[string]string{
 		".gitattributes": "base/skills/review/SKILL.md export-ignore\n",
-		// Keep the directory in the archive when its required file is omitted.
-		"base/skills/review/helper.txt": "helper\n",
 	}, "v0.2.0")
 	if code, out := runCheck(t, repo); code != 0 {
 		t.Fatalf("working tree: exit %d: %s", code, out)
 	}
-	if code, out := runCheck(t, "--ref", "v0.2.0", repo); code != 1 ||
-		!hasAll(out, "info     commit:", "(livery "+version()+")", "finding  layer base:", "SKILL.md") {
+	if code, out := runCheck(t, "--ref", "v0.2.0", repo); code != 0 ||
+		!hasAll(out, "info     commit:", "(livery "+version()+")") {
 		t.Fatalf("candidate export: exit %d: %s", code, out)
 	}
 	env := enginetest.Env(t)
 	code, out, errs := runSetup(t, env, "", false, "--source", repo, "--channel", "v0.2.0", "--harness", "kiro")
-	if code != 2 || !strings.Contains(errs, "SKILL.md") {
+	if code != 0 {
 		t.Fatalf("candidate setup: exit %d: %s%s", code, out, errs)
 	}
 
@@ -318,22 +369,46 @@ func TestCheckRefRejectsInvalidRef(t *testing.T) {
 	}
 }
 
-func TestCheckRefScansSubstitutedBytes(t *testing.T) {
+func TestCheckRefScansCommittedBytes(t *testing.T) {
 	t.Parallel()
 	token := fakeToken()
 	skill := "base/skills/review/SKILL.md"
 	src := enginetest.Source(t, map[string]string{
 		"livery.json":    `{"schema":1}`,
-		".gitattributes": skill + " export-subst\n",
-		skill:            "token = $Format:%s$\n",
+		".gitattributes": skill + " export-ignore export-subst\n",
+		skill:            "token = " + token + "\n$Format:%D$\n",
 	})
-	// The token is only present in the commit subject until Git substitutes it into the skill.
-	cmd := exec.Command("git", "-C", src, "commit", "--allow-empty", "-m", token)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("commit: %v: %s", err, out)
-	}
 	code, out := runCheck(t, "--ref", "HEAD", src)
 	if code != 1 || !hasAll(out, "ok       manifest:", skill, "possible secret (github-pat") || strings.Contains(out, token) {
 		t.Fatalf("export scan: exit %d: %s", code, out)
+	}
+}
+
+func TestCheckAndStrictSetupRejectFileDirectoryCollision(t *testing.T) {
+	t.Parallel()
+	const api = "team:api: kiro/agents/shared"
+	const web = "team:web: kiro/agents/shared/nested.json"
+	const tag = "v1.0.0"
+	repo := enginetest.Source(t, map[string]string{
+		"livery.json":                              `{"schema":1,"team_combinations":[["api","web"]]}`,
+		"base/mcp/docs.json":                       `{"url":"https://example.com/mcp"}`,
+		"teams/api/kiro/agents/shared":             "{}\n",
+		"teams/web/kiro/agents/shared/nested.json": "{}\n",
+	}, tag)
+	if code, out := runCheck(t, "--ref", tag, repo); code != 1 || !hasAll(out,
+		"finding  render kiro: with team combination api, web:", api, web, "as a directory",
+	) {
+		t.Fatalf("check: exit %d: %s", code, out)
+	}
+
+	env, project := projEnv(t)
+	code, out, errs := runSetup(t, env, "", false, "--project", "--strict", "--source", repo,
+		"--channel", tag, "--harness", "kiro", "--team", "api", "--team", "web")
+	if code != 1 || !hasAll(out+errs, api, web, "as a directory") {
+		t.Fatalf("setup: exit %d: %s%s", code, out, errs)
+	}
+	entries, err := os.ReadDir(project)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("strict setup wrote to the project: %v, %v", entries, err)
 	}
 }
