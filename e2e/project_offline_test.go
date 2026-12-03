@@ -3,7 +3,9 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,14 +54,27 @@ func TestJourneyProjectOffline(t *testing.T) {
 	if info, err := os.Stat(scriptPath); err != nil || info.Mode().Perm() != 0o644 {
 		t.Fatalf("update did not preserve the edited mode: %v, %v", info, err)
 	}
-	if readFile(t, lockPath) != goodLock {
-		t.Fatal("update changed the recorded intent")
-	}
-
 	var old map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(goodLock), &old); err != nil {
 		t.Fatal(err)
 	}
+	var updated map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(readFile(t, lockPath)), &updated); err != nil {
+		t.Fatal(err)
+	}
+	if string(updated["schema"]) != "4" || string(updated["partial"]) != "true" {
+		t.Fatalf("want a schema 4 partial lock, got schema=%s partial=%s", updated["schema"], updated["partial"])
+	}
+	delete(updated, "partial")
+	updated["schema"] = old["schema"]
+	if !maps.EqualFunc(old, updated, func(a, b json.RawMessage) bool {
+		return bytes.Equal(a, b)
+	}) {
+		t.Fatalf("update changed the recorded intent\nbefore:\n%s\nafter:\n%s", goodLock, readFile(t, lockPath))
+	}
+	out, _ = online.expect(1, "doctor", "--project", "--offline")
+	online.has(out, "records a partial install", script+": executable bit modified")
+
 	old["schema"] = json.RawMessage("2")
 	delete(old, "executable")
 	saveLock := func() {
