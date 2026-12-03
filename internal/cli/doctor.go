@@ -60,10 +60,10 @@ func doctor(args []string, stdout io.Writer, env adapter.Env) error {
 	d.checkHooks(cfg, p)
 	d.checkEdited(p)
 	d.checkKeptYours(p)
-	d.checkMissing(p)
+	missingEntries := d.checkMissing(p)
 	d.showOverrides(p)
 	d.showUnset(p)
-	d.checkUpdate(p)
+	d.checkUpdate(p, missingEntries)
 	return d.finish()
 }
 
@@ -240,19 +240,23 @@ func (d *doctorRun) checkKeptYours(p engine.Prepared) {
 	}
 }
 
-// checkMissing shows installed files that are gone. In a project the installed files are
-// committed: a missing one is drift.
-func (d *doctorRun) checkMissing(p engine.Prepared) {
-	if !d.project() {
-		return
-	}
+// checkMissing reports deferred list entries in either scope and other missing content in
+// projects. It returns whether an owned list entry is blocking reconciliation.
+func (d *doctorRun) checkMissing(p engine.Prepared) bool {
+	missingEntries := false
 	for _, a := range p.Result.Actions {
 		if a.Op == apply.MissingEntry {
-			d.line("finding", "missing or modified", d.subject(a), "restore the recorded list element, then run livery update --project --strict")
-		} else if a.Missing {
+			missingEntries = true
+			retry := "livery update"
+			if d.project() {
+				retry += " --project --strict"
+			}
+			d.line("finding", "missing or modified", d.subject(a), "restore the recorded list element, then run "+retry)
+		} else if d.project() && a.Missing {
 			d.line("finding", "missing", d.subject(a), "livery update --project")
 		}
 	}
+	return missingEntries
 }
 
 // showOverrides shows the items one layer replaces in another.
@@ -271,7 +275,7 @@ func (d *doctorRun) showUnset(p engine.Prepared) {
 }
 
 // checkUpdate says whether livery update would change something.
-func (d *doctorRun) checkUpdate(p engine.Prepared) {
+func (d *doctorRun) checkUpdate(p engine.Prepared, missingEntries bool) {
 	installed := !d.lockBad && d.hasLock
 	old, tag, fix := d.old, p.Resolved.Tag, "livery update"+projectArg(d.env)
 	switch {
@@ -284,6 +288,8 @@ func (d *doctorRun) checkUpdate(p engine.Prepared) {
 		d.line("info", "update", "a newer commit is available", fix)
 	case p.Result.Changes():
 		d.line("info", "update", "changes pending", fix)
+	case missingEntries:
+		d.line("info", "update", "install incomplete", "")
 	default:
 		d.line("ok", "update", "up to date", "")
 	}
