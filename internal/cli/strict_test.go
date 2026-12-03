@@ -229,10 +229,18 @@ func TestStrictReportsIndependentDestinationErrors(t *testing.T) {
 
 const strictHook = `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":".claude/hooks/guard.sh","onFailure":"block","timeout":5}]}]}}`
 
-func TestOrdinaryUpdateKeepsPartialHookDriftUntilRestored(t *testing.T) {
+func TestOrdinaryProjectInstallReportsDeferredHookDriftUntilRestored(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"unchanged registration", "replaced registration"} {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		missing bool
+		replace bool
+	}{
+		{name: "missing registration", missing: true},
+		{name: "modified registration"},
+		{name: "modified registration with replacement", replace: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			env, project := projEnv(t)
 			v1 := files("skill v1\n")
 			v1["base/claude/settings/guard.json"] = strictHook
@@ -244,25 +252,36 @@ func TestOrdinaryUpdateKeepsPartialHookDriftUntilRestored(t *testing.T) {
 			const settings = ".claude/settings.json"
 			original := strictRead(t, project, settings)
 			edited := strings.Replace(original, "Bash", "Read", 1)
+			if tc.missing {
+				edited = `{"hooks":{"PreToolUse":[]}}`
+			}
 			strictWrite(t, project, settings, edited)
-			v2 := map[string]string{"base/claude/hooks/guard.sh": "#!/bin/sh\necho v2\n"}
-			if name == "replaced registration" {
+			const helper = "#!/bin/sh\necho helper\n"
+			v2 := map[string]string{"base/skills/review/helper.sh": helper}
+			if tc.replace {
 				v2["base/claude/settings/guard.json"] = strings.Replace(strictHook, "timeout\":5", "timeout\":8", 1)
 			}
 			enginetest.Commit(t, src, v2, "v0.2.0")
-			for attempt := 1; attempt <= 2; attempt++ {
-				if code, out, errs := runUpdate(t, env, "--project"); code != 0 || !strings.Contains(out, "missing or modified: "+settings) {
-					t.Fatalf("ordinary update %d: exit %d\n%s%s", attempt, code, out, errs)
+			for _, command := range []string{"update", "setup"} {
+				var code int
+				var out, errs string
+				if command == "update" {
+					code, out, errs = runUpdate(t, env, "--project")
+				} else {
+					code, out, errs = runSetup(t, env, "", false, "--project")
+				}
+				if code != 1 || !strings.Contains(out, "missing or modified: "+settings) {
+					t.Fatalf("ordinary %s: exit %d\n%s%s", command, code, out, errs)
 				}
 				if got := strictRead(t, project, settings); got != edited {
-					t.Errorf("ordinary update %d added a second hook: %s", attempt, got)
+					t.Errorf("ordinary %s rewrote the hook list: %s", command, got)
+				}
+				if got := strictRead(t, project, ".claude/skills/review/helper.sh"); got != helper {
+					t.Errorf("ordinary %s did not install the new helper: %q", command, got)
 				}
 				if code, out, errs := runDoctor(t, env, "--project", "--offline"); code != 1 || !strings.Contains(out, "records a partial install") {
-					t.Fatalf("offline verification %d: exit %d\n%s%s", attempt, code, out, errs)
+					t.Fatalf("offline verification after %s: exit %d\n%s%s", command, code, out, errs)
 				}
-			}
-			if got := strictRead(t, project, ".claude/hooks/guard.sh"); got != v2["base/claude/hooks/guard.sh"] {
-				t.Errorf("ordinary updates did not install the new script: %q", got)
 			}
 			strictWrite(t, project, settings, original)
 			if code, out, errs := runUpdate(t, env, "--project", "--strict"); code != 0 {
