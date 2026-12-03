@@ -523,6 +523,10 @@ func TestUpdateProjectAdoptsAfterLostLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, out, errs := runUpdate(t, env, "--project")
+	if code != 0 || !strings.Contains(out, "eligible for --adopt") || strings.Contains(out, "adopt   ") {
+		t.Fatalf("ordinary update --project: %d %s%s", code, out, errs)
+	}
+	code, out, errs = runUpdate(t, env, "--project", "--adopt")
 	if code != 0 {
 		t.Fatalf("update --project: %d %s%s", code, out, errs)
 	}

@@ -98,7 +98,7 @@ func TestExecuteFreshInstall(t *testing.T) {
 			t.Errorf("interrupted run: %s %s", a.Op, a.Path)
 		}
 	}
-	if want := strings.ReplaceAll(wantReport, "write   ", "adopt   "); report(adopted, home) != want {
+	if want := strings.ReplaceAll(wantReport, "write   ", "adopt   ") + "note    livery uninstall can remove adopted files and settings\n"; report(adopted, home) != want {
 		t.Errorf("interrupted run report: %q", report(adopted, home))
 	}
 }
@@ -393,6 +393,64 @@ func TestExecuteAdoptDoesNotMutate(t *testing.T) {
 		if err != nil || !fi.ModTime().Equal(old) {
 			t.Errorf("%s touched: %v, %v", p, fi, err)
 		}
+	}
+}
+
+func TestExecuteRejectsChangedAdoptionTargets(t *testing.T) {
+	for _, change := range []string{"missing file", "executable bit", "changed entry", "missing list element"} {
+		t.Run(change, func(t *testing.T) {
+			home := t.TempDir()
+			skill := filepath.Join(home, ".h", "SKILL.md")
+			settings := filepath.Join(home, ".h", "settings.json")
+			put(t, skill, "review")
+			put(t, settings, `{"servers":{"s":{"command":"run"}},"deny":["Read(./private)"]}`)
+			plans := []adapter.Plan{{
+				Root:  filepath.Dir(skill),
+				Files: []adapter.File{{Path: skill, Data: []byte("review")}},
+				Entries: []adapter.Entry{
+					{Path: settings, Key: "servers", Name: "s", Value: json.RawMessage(`{"command":"run"}`)},
+					{Path: settings, Key: "deny", Name: "Read(./private)", List: true},
+				},
+			}}
+			res, err := compute(t, plans, lock.Lock{}, home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, a := range res.Actions {
+				if a.Op != Adopt {
+					t.Fatalf("want adoption for %s, got %s", a.Path, a.Op)
+				}
+			}
+			var target string
+			switch change {
+			case "missing file":
+				target = skill
+				err = os.Remove(skill)
+			case "executable bit":
+				target = skill
+				err = os.Chmod(skill, 0o755)
+			case "changed entry":
+				target = settings + " servers.s"
+				put(t, settings, `{"servers":{"s":{"command":"changed"}},"deny":["Read(./private)"]}`)
+			case "missing list element":
+				target = settings + " deny[Read(./private)]"
+				put(t, settings, `{"servers":{"s":{"command":"run"}},"deny":[]}`)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := snapshot(t, home)
+			got, err := Execute(res)
+			if err == nil || !strings.Contains(err.Error(), "changed while livery was running: "+target) {
+				t.Fatalf("want a finding for %s, got %v", target, err)
+			}
+			if got.Source != "" || len(got.Files) != 0 || len(got.Merged) != 0 {
+				t.Errorf("stale plan recorded ownership: %+v", got)
+			}
+			if after := snapshot(t, home); after != before {
+				t.Error("rejected adoption changed the destination")
+			}
+		})
 	}
 }
 

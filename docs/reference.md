@@ -41,7 +41,7 @@ Use `livery update --project` to record the modes, then commit the updated lock.
 Most commands take `--plan` (show the change, write nothing) and `--project` (work on the project
 around the working directory, not the machine). Other flags: `setup` takes `--source`,
 `--channel`, `--expect-commit`, `--harness`, `--team`; `list` takes `--source`, `--channel`,
-`--installed`; `import`
+`--installed`; `setup` and `update` take `--adopt`; `import`
 takes `--from`, `--into`, `--team`, `--only`. See [developers.md](developers.md) for developers'
 use and [maintainers.md](maintainers.md) for `check`.
 
@@ -157,8 +157,8 @@ they mean themselves. `livery <command> --plan` prints the same lines and writes
 | `remove` | a file livery owns that is deleted |
 | `set` | an entry (or a list element) that is added or changed in a JSON file the harness also writes |
 | `unset` | an entry that is removed from such a file |
-| `adopt` | the file or entry is already on disk with the wanted content: nothing is written, and livery owns it from now on |
-| `kept, yours` | a file or entry livery would write exists and is not in the lock: livery leaves it; rename or remove yours, then run `update` |
+| `adopt` | with `--adopt`, a matching unowned file, entry or list element is added to the lock without rewriting it. Future updates and uninstall can remove it |
+| `kept, yours` | existing unowned content stays yours. Matches are marked eligible for `--adopt`. To replace differing content, rename or remove yours, then run `update` |
 | `edited by you` | (in `--plan` and `list`) a file or entry livery owns that you changed |
 | `left, edited by you` | (`uninstall`) an owned file you changed is left in place; (`setup`, `update`) the file or entry you changed is no longer in the release, so it stays and is yours now. Delete it to remove it |
 | `edited` | (after a run) the same, with the steps to take the team's version or keep yours; the run exits 1. `doctor` and `list --installed` use the word as a check or state |

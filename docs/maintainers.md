@@ -91,8 +91,9 @@ to no item: it is not installed, but `check` reports it the same way.
 
     Every string of `permissions.deny` is one element, and every matcher group of an event is one
     element of that event's array. Elements are told apart by their content (for a group, the
-    JSON with sorted keys), not by position or layout. A developer's own rules and groups stay;
-    an element that is already there is adopted; `uninstall` removes only what livery added.
+    JSON with sorted keys), not by position or layout. A matching unowned rule or group stays
+    the developer's unless that run uses `--adopt`. Uninstall can remove elements that livery
+    added or adopted.
     An element has no value a developer could "edit": a group changed by hand is a different
     group, so the next `update` adds the team's again beside it. To change a team's hook, change
     it in the shared repository, or replace the file by the same name in the personal layer.

@@ -15,7 +15,7 @@ import (
 // runProject computes and executes plans in the project scope of project, failing on an error.
 func runProject(t *testing.T, plans []adapter.Plan, old lock.Lock, project string) Result {
 	t.Helper()
-	res, err := Compute(plans, old, projectMeta, lock.Scope{Home: t.TempDir(), Project: project}, "")
+	res, err := Compute(plans, old, projectMeta, lock.Scope{Home: t.TempDir(), Project: project}, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestProjectLinkedRootSharedFileIsRefused(t *testing.T) {
 		{"install", []adapter.Plan{{Root: root, Entries: []adapter.Entry{entry}}}, lock.Lock{}},
 		{"uninstall", []adapter.Plan{{Root: root}}, lock.Lock{Merged: []lock.Merged{{Path: ".h/mcp.json", Key: "servers", Entries: map[string]string{"x": "sha256:0"}}}}},
 	} {
-		_, err := Compute(tc.plans, tc.old, projectMeta, scope, tc.name)
+		_, err := Compute(tc.plans, tc.old, projectMeta, scope, tc.name, false)
 		var e *exit.Error
 		if !errors.As(err, &e) || e.Code != exit.Finding || !strings.HasPrefix(err.Error(), root+": is a symbolic link") {
 			t.Errorf("%s: err = %v, want a Finding naming %s", tc.name, err, root)

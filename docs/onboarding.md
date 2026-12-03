@@ -101,12 +101,23 @@ pushing a new, higher tag.
 
 ## Switch your own machine
 
-After the import your own files are still in the harness folder. livery only replaces files it
-recorded in its lock, so run setup on this machine against the shared repository:
+After the import, preview which of your existing files and settings match the shared repository.
 
 ```sh
-livery setup --source <address>
+livery setup --source <address> --plan
 ```
+
+Matches appear as `kept, yours` and are eligible for adoption. To give livery ownership of
+all matches, review what would be adopted, then apply with the same flag.
+
+```sh
+livery setup --source <address> --adopt --plan
+livery setup --source <address> --adopt
+```
+
+Adoption adds the matches to the lock without rewriting them. A later update can replace
+or remove them, and uninstall can remove them. Run setup without `--adopt` to keep ownership
+of your existing content.
 
 The output of a run (`--source` is a local folder here; the files are the ones imported above):
 
@@ -115,6 +126,7 @@ livery setup: /home/you/team-setup v0.1.0 (bba907ff99b2)
 kept, yours: ~/.claude.json mcpServers.github (the team's version is not installed; to install it, rename or delete yours, then run livery update)
 adopt   ~/.claude/skills/deploy/SKILL.md
 adopt   ~/.claude/skills/review/SKILL.md
+note    livery uninstall can remove adopted files and settings
 note    mcp github: GITHUB_TOKEN is not set in this shell; set it before you start your coding agent
 saved   ~/.config/livery/config.json
 done    2 change(s) applied
@@ -125,7 +137,7 @@ done    2 change(s) applied
 - `kept, yours`: import changed the item (a secret replaced by `${NAME}`, frontmatter rewritten),
   so your file differs and is never overwritten.
 
-For each `kept, yours` line: rename or delete your file (`mv <file> <file>.old`), or for an entry
+For each differing item you want to replace: rename or delete your file (`mv <file> <file>.old`), or for an entry
 in a shared JSON file remove the entry, then run `livery update`. Here the line is for the entry
 `mcpServers.github` in `~/.claude.json`: delete that entry from the file (the `github` key under
 `mcpServers`), then:

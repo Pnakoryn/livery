@@ -58,7 +58,7 @@ func TestDecide(t *testing.T) {
 			t.Errorf("%s: row twice", name)
 		}
 		seen[name] = true
-		if got := decide(r.wanted, r.st); got != r.want {
+		if got := decide(r.wanted, r.st, true); got != r.want {
 			t.Errorf("%s: decide = %+v, want %+v", name, got, r.want)
 		}
 	}

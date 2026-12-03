@@ -61,7 +61,7 @@ func TestJourneyOpencode(t *testing.T) {
 	if err := os.Remove(filepath.Join(xdg, "livery", "lock.json")); err != nil {
 		t.Fatal(err)
 	}
-	out, _ = j.expect(0, "update")
+	out, _ = j.expect(0, "update", "--adopt")
 	j.has(out, "adopt   ")
 	j.has(out, "instructions[")
 	j.expect(0, "doctor")

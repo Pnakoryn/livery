@@ -47,7 +47,7 @@ func TestPrepareBase(t *testing.T) {
 	delete(f, "teams/web/skills/review/SKILL.md")
 	src := enginetest.Source(t, f, "v0.1.0")
 	env := enginetest.Env(t)
-	p, err := Prepare(nil, env, "test", cfgFor(src))
+	p, err := Prepare(nil, env, "test", cfgFor(src), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestPrepareBase(t *testing.T) {
 func TestPrepareTeamOverride(t *testing.T) {
 	t.Parallel()
 	src := enginetest.Source(t, fixture(), "v0.1.0")
-	p, err := Prepare(nil, enginetest.Env(t), "test", cfgFor(src, "web"))
+	p, err := Prepare(nil, enginetest.Env(t), "test", cfgFor(src, "web"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestTeamsSkipsDotFolders(t *testing.T) {
 func TestPrepareUnknownTeam(t *testing.T) {
 	t.Parallel()
 	src := enginetest.Source(t, fixture(), "v0.1.0")
-	_, err := Prepare(nil, enginetest.Env(t), "test", cfgFor(src, "nope"))
+	_, err := Prepare(nil, enginetest.Env(t), "test", cfgFor(src, "nope"), false)
 	var ee *exit.Error
 	if !errors.As(err, &ee) || ee.Code != exit.Usage {
 		t.Fatalf("err = %v", err)
@@ -138,7 +138,7 @@ func TestPreparePersonalWins(t *testing.T) {
 	if err := os.WriteFile(f, []byte("personal go\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	p, err := Prepare(nil, env, "test", cfgFor(src))
+	p, err := Prepare(nil, env, "test", cfgFor(src), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestPrepareUnknownHarness(t *testing.T) {
 	f := fixture()
 	f["base/cursor/x.json"] = "{}"
 	src := enginetest.Source(t, f, "v0.1.0")
-	_, err := Prepare(nil, enginetest.Env(t), "test", cfgFor(src))
+	_, err := Prepare(nil, enginetest.Env(t), "test", cfgFor(src), false)
 	var ee *exit.Error
 	if !errors.As(err, &ee) || ee.Code != exit.Usage {
 		t.Fatalf("err = %v", err)
@@ -187,7 +187,7 @@ func TestPrepareDroppedHarnessRemoves(t *testing.T) {
 	}
 	cfg := cfgFor(src)
 	cfg.Harnesses = []string{}
-	p, err := Prepare(nil, env, "test", cfg)
+	p, err := Prepare(nil, env, "test", cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestPrepareKiroAndClaude(t *testing.T) {
 	env := enginetest.Env(t)
 	cfg := cfgFor(src)
 	cfg.Harnesses = []string{"kiro", "claude"}
-	p, err := Prepare(nil, env, "test", cfg)
+	p, err := Prepare(nil, env, "test", cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestPrepareUnknownTeamNoTeamsDir(t *testing.T) {
 	f := fixture()
 	delete(f, "teams/web/skills/review/SKILL.md")
 	src := enginetest.Source(t, f, "v0.1.0")
-	_, err := Prepare(nil, enginetest.Env(t), "test", cfgFor(src, "nope"))
+	_, err := Prepare(nil, enginetest.Env(t), "test", cfgFor(src, "nope"), false)
 	if err == nil || !strings.Contains(err.Error(), "the shared repository has no teams") {
 		t.Errorf("err = %v", err)
 	}
@@ -255,7 +255,7 @@ func TestPreparePersonalNotDirectory(t *testing.T) {
 	if err := os.WriteFile(pd, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Prepare(nil, env, "test", cfgFor(src))
+	_, err := Prepare(nil, env, "test", cfgFor(src), false)
 	if err == nil || !strings.Contains(err.Error(), pd) || !strings.Contains(err.Error(), "not a directory") {
 		t.Errorf("err = %v", err)
 	}
@@ -272,7 +272,7 @@ func TestPrepareReadErrorsNameNextCommand(t *testing.T) {
 	if err := os.WriteFile(paths.ConfigDir(env), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Prepare(nil, env, "test", cfgFor(src))
+	_, err := Prepare(nil, env, "test", cfgFor(src), false)
 	if err == nil || !strings.Contains(err.Error(), paths.LockFile(env)) || !strings.Contains(err.Error(), "livery doctor") {
 		t.Errorf("lock: err = %v", err)
 	}
@@ -283,7 +283,7 @@ func TestPrepareReadErrorsNameNextCommand(t *testing.T) {
 	f["teams"] = "not a directory\n"
 	src = enginetest.Source(t, f, "v0.1.0")
 	env2 := enginetest.Env(t)
-	_, err = Prepare(nil, env2, "test", cfgFor(src))
+	_, err = Prepare(nil, env2, "test", cfgFor(src), false)
 	if err == nil || !strings.Contains(err.Error(), "cannot read") || !strings.Contains(err.Error(), "livery update") ||
 		!strings.Contains(err.Error(), "teams in the shared repository is a file") || !strings.Contains(err.Error(), paths.CacheDir(env2)) {
 		t.Errorf("teams: err = %v", err)
