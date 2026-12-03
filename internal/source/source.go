@@ -143,11 +143,34 @@ func ShortCommit(c string) string {
 
 // ValidCommit reports whether s is a full Git commit ID in hexadecimal.
 func ValidCommit(s string) bool {
-	if len(s) != sha256.Size*2 && len(s) != 40 {
-		return false
+	return objectFormat(s) != ""
+}
+
+func objectFormat(oid string) string {
+	var format string
+	switch len(oid) {
+	case 40:
+		format = "sha1"
+	case sha256.Size * 2:
+		format = "sha256"
+	default:
+		return ""
 	}
-	_, err := hex.DecodeString(s)
-	return err == nil
+	if _, err := hex.DecodeString(oid); err != nil {
+		return ""
+	}
+	return format
+}
+
+// advertisedFormat reads an object ID from git ls-remote output.
+func advertisedFormat(refs string) string {
+	for line := range strings.SplitSeq(refs, "\n") {
+		oid, _, ok := strings.Cut(line, "\t")
+		if format := objectFormat(oid); ok && format != "" {
+			return format
+		}
+	}
+	return "sha1" // An empty repository has no advertised object IDs.
 }
 
 // Canonical cleans absolute local paths and makes existing relative local paths absolute.
@@ -224,20 +247,34 @@ func Resolve(cacheDir, source, channel, retry string) (Resolved, error) {
 		}
 	}
 	source = Canonical(source)
+	fetchError := func(reason string) error {
+		if local {
+			return exit.Environmentf("cannot fetch source %s: %s; a shared repository folder needs a commit and a tag: in that folder run git init -b main, git add -A, git commit -m \"first release\", git tag v0.1.0; then run %s", source, reason, retry)
+		}
+		return exit.Environmentf("cannot fetch source %s: %s; check the address, your network and your git credentials (livery never lets git ask for a password: use an SSH address or a credential helper), then run %s", source, reason, retry)
+	}
 	repo := filepath.Join(cacheDir, "src", cacheName(source))
+	var refs string
+	var probed bool
 	if _, err := os.Stat(filepath.Join(repo, "HEAD")); err != nil {
 		if err := os.MkdirAll(repo, 0o755); err != nil {
 			return Resolved{}, exit.Environmentf("cannot create cache %s: %v; check the directory permissions, then run %s", repo, err, retry)
 		}
-		if _, se, err := runGit("", "init", "--bare", "-q", repo); err != nil {
+		out, se, err := runGit("", "ls-remote", "--symref", "--", source)
+		if err != nil {
+			return Resolved{}, fetchError(gitReason(se))
+		}
+		refs, probed = out, true
+		if _, se, err := runGit("", "init", "--bare", "-q", "--object-format="+advertisedFormat(refs), repo); err != nil {
 			return Resolved{}, exit.Environmentf("cannot create cache %s: %s; check the directory permissions, then run %s", repo, gitReason(se), retry)
 		}
 	}
 	if se, err := fetchRefs(repo, source); err != nil {
-		if local {
-			return Resolved{}, exit.Environmentf("cannot fetch source %s: %s; a shared repository folder needs a commit and a tag: in that folder run git init -b main, git add -A, git commit -m \"first release\", git tag v0.1.0; then run %s", source, gitReason(se), retry)
+		reason := gitReason(se)
+		if strings.Contains(reason, "mismatched algorithms") || strings.Contains(reason, "different hash algorithm") {
+			return Resolved{}, exit.Environmentf("cannot fetch source %s into cache %s: %s; remove the cache directory %s, then run %s", source, repo, reason, repo, retry)
 		}
-		return Resolved{}, exit.Environmentf("cannot fetch source %s: %s; check the address, your network and your git credentials (livery never lets git ask for a password: use an SSH address or a credential helper), then run %s", source, gitReason(se), retry)
+		return Resolved{}, fetchError(reason)
 	}
 
 	so, se, err := runGit(repo, "tag", "-l")
@@ -258,11 +295,13 @@ func Resolve(cacheDir, source, channel, retry string) (Resolved, error) {
 		res.Tag = res.Newest
 		ref = "refs/tags/" + res.Tag
 	case "next":
-		so, se, err := runGit("", "ls-remote", "--symref", source, "HEAD")
-		if err != nil {
-			return Resolved{}, exit.Environmentf("cannot read HEAD of source %s: %s; then run %s", source, gitReason(se), retry)
+		if !probed {
+			refs, se, err = runGit("", "ls-remote", "--symref", "--", source, "HEAD")
+			if err != nil {
+				return Resolved{}, exit.Environmentf("cannot read HEAD of source %s: %s; then run %s", source, gitReason(se), retry)
+			}
 		}
-		branch, ok := DefaultBranch(so)
+		branch, ok := DefaultBranch(refs)
 		if !ok {
 			return Resolved{}, exit.Findingf("%s: no default branch (HEAD is not a symbolic ref); check the shared repository", source)
 		}

@@ -18,15 +18,12 @@ func ExportRef(dir, ref, scratch string) (commit, tree string, err error) {
 	}
 	out, _, err := runGit(dir, "--no-replace-objects", "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 	commit = strings.TrimSpace(out)
-	if err != nil || !ValidCommit(commit) {
+	format := objectFormat(commit)
+	if err != nil || format == "" {
 		return "", "", exit.Usagef("cannot resolve --ref %q to a commit in %s; pass a Git repository and a commit or ref: %s", ref, dir, retry)
 	}
 
 	repo := filepath.Join(scratch, "repo.git")
-	format := "sha1"
-	if len(commit) == 64 {
-		format = "sha256"
-	}
 	if _, se, err := runGit("", "init", "--bare", "-q", "--object-format="+format, repo); err != nil {
 		return "", "", exit.Environmentf("cannot initialize temporary repository %s: %s; check Git and the temporary directory, then run %s", repo, gitReason(se), retry)
 	}
