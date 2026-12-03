@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/Pnakoryn/livery/internal/adapter"
 	"github.com/Pnakoryn/livery/internal/content"
 	"github.com/Pnakoryn/livery/internal/exit"
 	"github.com/Pnakoryn/livery/internal/lock"
@@ -330,15 +331,15 @@ func (d *Doc) AddItem(key, s string) error {
 }
 
 // AddElem appends elem, the JSON of the element named name (the string itself, or the canonical
-// JSON of an object), to the array at key when no element has that name, creating the array and
-// the objects on the way. Other elements stay as they are.
+// JSON of an object), when no element has that name and JSON type. It creates the array
+// and objects on the way and preserves the other elements.
 func (d *Doc) AddElem(key, name string, elem json.RawMessage) error {
 	raw, items, _, err := d.list(key)
 	if err != nil {
 		return err
 	}
-	for _, it := range items {
-		if it == name {
+	for i, it := range items {
+		if it == name && elementKind(raw[i]) == elementKind(elem) {
 			return nil
 		}
 	}
@@ -349,6 +350,10 @@ func (d *Doc) AddElem(key, name string, elem json.RawMessage) error {
 // RemoveItem removes s from the array of strings at key. A missing key or element is no error;
 // removing the last element leaves [] at key.
 func (d *Doc) RemoveItem(key, s string) error {
+	return d.removeElem(key, s, adapter.ListString)
+}
+
+func (d *Doc) removeElem(key, s string, kind adapter.ListKind) error {
 	raw, items, found, err := d.list(key)
 	if err != nil || !found {
 		return err
@@ -356,7 +361,7 @@ func (d *Doc) RemoveItem(key, s string) error {
 	kept := raw[:0]
 	removed := false
 	for i, it := range items {
-		if it == s {
+		if it == s && elementKind(raw[i]) == kind {
 			removed = true
 			continue
 		}
@@ -368,18 +373,35 @@ func (d *Doc) RemoveItem(key, s string) error {
 	return nil
 }
 
-// hasItem reports whether s is in the array of strings at key.
-func (d *Doc) hasItem(key, s string) (bool, error) {
-	items, err := d.Items(key)
-	if err != nil {
-		return false, err
+// elementKind is the leading byte of a list element's JSON. Zero is used
+// when a lock's element type is unspecified.
+func elementKind(raw json.RawMessage) adapter.ListKind {
+	if raw = bytes.TrimSpace(raw); len(raw) != 0 {
+		return adapter.ListKind(raw[0])
 	}
-	for _, it := range items {
-		if it == s {
-			return true, nil
+	return 0
+}
+
+func listKind(formats []adapter.ListFormat, path, key string) adapter.ListKind {
+	for _, f := range formats {
+		if f.Path == path && (f.Key == key || strings.HasSuffix(f.Key, ".") && strings.HasPrefix(key, f.Key)) {
+			return f.Kind
 		}
 	}
-	return false, nil
+	return 0
+}
+
+func (d *Doc) listElement(key, name string, kind adapter.ListKind) (json.RawMessage, error) {
+	raw, names, _, err := d.list(key)
+	if err != nil {
+		return nil, err
+	}
+	for i, n := range names {
+		if n == name && (kind == 0 || elementKind(raw[i]) == kind) {
+			return raw[i], nil
+		}
+	}
+	return nil, nil
 }
 
 // onlyEmpty reports whether d holds nothing but empty values along keys: every top-level key

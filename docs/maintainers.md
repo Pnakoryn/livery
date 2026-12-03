@@ -180,12 +180,15 @@ In a project that installs from it (`--project`), check that the committed setup
 
 ```yaml
 # CI step
-- run: livery doctor --project
+- run: livery doctor --project --offline
 ```
 
-It exits 1 on a finding, for example a file livery owns that was edited by hand, or an installed
-file or MCP entry that is missing (`livery update --project` restores it). Each job needs the livery
-binary, git and read access to the shared repository.
+The check reads the committed lock and the working tree. It exits 1 if the lock is missing
+or invalid, or if an owned file, JSON entry or list element is missing or changed. The
+verification step needs only the livery binary and the project checkout. Older locks without
+executable bits get an informational message. Run `livery update --project` and commit the
+refreshed lock to enable mode checks. Run `livery doctor --project` for source reachability
+and release availability.
 
 ## What you trust
 

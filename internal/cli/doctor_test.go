@@ -201,14 +201,14 @@ func TestDoctorPersonalLayerNotDirIsNotSource(t *testing.T) {
 	}
 }
 
-// newerLock writes a valid lock with "schema": 2 at path and returns its bytes.
+// newerLock changes the lock at path to a future schema and returns its bytes.
 func newerLock(t *testing.T, path string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b2 := bytes.Replace(b, []byte("\"schema\": 2"), []byte("\"schema\": 3"), 1)
+	b2 := regexp.MustCompile(`"schema": [0-9]+`).ReplaceAll(b, []byte(`"schema": 4`))
 	if bytes.Equal(b, b2) {
 		t.Fatalf("no schema key in %s", b)
 	}
@@ -223,7 +223,7 @@ func checkNewerLock(t *testing.T, lockPath string, before []byte, run func(cmd s
 	for _, cmd := range []string{"update", "doctor", "uninstall"} {
 		code, out, errs := run(cmd)
 		all := out + errs
-		if code != 1 || !strings.Contains(all, "lock schema 3") || !strings.Contains(all, "upgrade livery") ||
+		if code != 1 || !strings.Contains(all, "lock schema 4") || !strings.Contains(all, "upgrade livery") ||
 			strings.Contains(all, "remove") || strings.Contains(all, "restore") {
 			t.Errorf("%s: exit %d: %s", cmd, code, all)
 		}

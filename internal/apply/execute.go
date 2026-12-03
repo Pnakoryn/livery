@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"strings"
 
@@ -110,10 +111,14 @@ func partialLock(r Result, completed []Action) lock.Lock {
 	l := r.Old
 	if l.Source == "" { // no old lock: first install
 		l = r.Lock
-		l.Files, l.Merged = nil, nil
+		l.Files, l.Merged, l.Executable = nil, nil, nil
 	}
 	scope := r.Scope()
 	files := map[string]string{}
+	executable := maps.Clone(l.Executable)
+	if scope.Project != "" && executable == nil {
+		executable = map[string]bool{}
+	}
 	for p, sum := range l.Files {
 		files[key(scope, scope.Load(p))] = sum
 	}
@@ -136,8 +141,12 @@ func partialLock(r Result, completed []Action) lock.Lock {
 		if a.Key == "" && a.Name == "" {
 			if a.Op == Remove {
 				delete(files, path)
+				delete(executable, path)
 			} else {
 				files[path] = lock.Sum(a.New)
+				if executable != nil {
+					executable[path] = a.Exec
+				}
 			}
 			return
 		}
@@ -172,6 +181,10 @@ func partialLock(r Result, completed []Action) lock.Lock {
 	}
 
 	l.Files = files
+	if len(executable) == 0 {
+		executable = nil
+	}
+	l.Executable = executable
 	l.Merged = nil
 	for k, entries := range merged {
 		if len(entries) > 0 {
@@ -281,14 +294,18 @@ func readDoc(path string, roots []string, home string) *Doc {
 }
 
 // sameEntry reports whether the entry of a in d is what Compute saw: absent when a.Old is nil,
-// else the same lock.SumJSON. For a list element only its presence counts.
+// else the same lock.SumJSON. List elements are matched by name and JSON type.
 func sameEntry(d *Doc, a Action) bool {
 	if d == nil {
 		return false
 	}
 	if a.List {
-		present, err := d.hasItem(a.Key, a.Name)
-		return err == nil && present == (a.Old != nil)
+		value := a.Old
+		if value == nil {
+			value = a.New
+		}
+		got, err := d.listElement(a.Key, a.Name, elementKind(value))
+		return err == nil && (got != nil) == (a.Old != nil)
 	}
 	entries, err := d.Entries(a.Key)
 	if err != nil {
@@ -383,7 +400,7 @@ func mutateDoc(d *Doc, actions []Action) (empty bool, err error) {
 			continue
 		case a.List:
 			unset[a.Key] = true
-			err = d.RemoveItem(a.Key, a.Name)
+			err = d.removeElem(a.Key, a.Name, elementKind(a.Old))
 		default:
 			if _, ok := unset[a.Key]; !ok {
 				unset[a.Key] = false

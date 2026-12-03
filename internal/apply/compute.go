@@ -146,6 +146,7 @@ func Compute(plans []adapter.Plan, old lock.Lock, meta lock.Lock, scope lock.Sco
 	res := Result{Lock: meta, Old: old, Home: scope.Home, Project: scope.Project, Command: command}
 	res.Lock.Files = map[string]string{}
 	res.Lock.Merged = nil
+	res.Lock.Executable = nil
 	for _, p := range plans {
 		for _, f := range p.Files {
 			if _, err := scope.Store(filepath.Clean(f.Path)); err != nil {

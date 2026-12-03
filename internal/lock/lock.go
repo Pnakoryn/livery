@@ -32,7 +32,10 @@ type Merged struct {
 }
 
 // Schema is the lock format this livery reads and writes.
-const Schema = 2
+const Schema = 3
+
+// checksumSchema is sufficient for locks without executable-bit records.
+const checksumSchema = 2
 
 // ErrNewer is wrapped by the error Read returns for a lock with a higher schema than this
 // livery reads: errors.Is(err, ErrNewer) tells that case apart without matching text.
@@ -49,7 +52,10 @@ type Lock struct {
 	Teams     []string          `json:"teams"`
 	Harnesses []string          `json:"harnesses"`
 	Files     map[string]string `json:"files"`
-	Merged    []Merged          `json:"merged,omitempty"`
+	// Executable records the executable bit for project files. A missing entry means
+	// the lock predates mode tracking for that file.
+	Executable map[string]bool `json:"executable,omitempty"`
+	Merged     []Merged        `json:"merged,omitempty"`
 }
 
 // ReadIn reads the lock at path and checks it against s. A missing file is the first-install
@@ -84,7 +90,7 @@ func read(path string, s Scope) (l Lock, found bool, err error) {
 		return Lock{}, false, e
 	}
 	var obj map[string]json.RawMessage
-	if json.Unmarshal(data, &obj) == nil && obj != nil && json.Unmarshal(data, &head) == nil && head.Schema < Schema {
+	if json.Unmarshal(data, &obj) == nil && obj != nil && json.Unmarshal(data, &head) == nil && head.Schema < checksumSchema {
 		flag := ""
 		if s.Project != "" {
 			flag = " --project"
@@ -94,7 +100,6 @@ func read(path string, s Scope) (l Lock, found bool, err error) {
 	if err := decodeStrict(data, &l); err != nil {
 		return Lock{}, false, notLock(path, err)
 	}
-	l.Schema = Schema
 	if l.Livery == "" || l.Source == "" || l.Commit == "" {
 		return Lock{}, false, notLock(path, errors.New("livery, source or commit is missing"))
 	}
@@ -164,7 +169,10 @@ func SortMerged(allMerged []Merged) {
 }
 
 func (l Lock) encode() ([]byte, error) {
-	l.Schema = Schema
+	l.Schema = checksumSchema
+	if len(l.Executable) > 0 {
+		l.Schema = Schema
+	}
 	if l.Teams == nil {
 		l.Teams = []string{}
 	}
@@ -328,8 +336,7 @@ func validRel(p string) bool {
 	return true
 }
 
-// Check returns the not-a-livery-lock Finding naming file when l, read from file, holds a path
-// that is not a project lock path; in machine scope it accepts every lock.
+// Check validates project lock paths and ownership records. In machine scope it accepts every lock.
 func (s Scope) Check(file string, l Lock) error {
 	if s.Project == "" {
 		return nil
@@ -339,9 +346,17 @@ func (s Scope) Check(file string, l Lock) error {
 			return notLock(file, err)
 		}
 	}
+	for p := range l.Executable {
+		if _, ok := l.Files[p]; !ok {
+			return notLock(file, fmt.Errorf("executable bit recorded for unowned path %q", p))
+		}
+	}
 	for _, m := range l.Merged {
 		if err := checkRel(m.Path); err != nil {
 			return notLock(file, err)
+		}
+		if m.Key == "" || len(m.Entries) == 0 {
+			return notLock(file, fmt.Errorf("merged record for %q needs a key and entries", m.Path))
 		}
 	}
 	return nil

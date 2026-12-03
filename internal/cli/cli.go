@@ -109,7 +109,7 @@ var commandHelp = map[string]cmdHelp{
 	"doctor": {
 		usage:    "livery doctor [flags]",
 		desc:     "Check the setup: one line per check, exit 1 on a finding.",
-		examples: []string{"livery doctor", "livery doctor --project"},
+		examples: []string{"livery doctor", "livery doctor --project", "livery doctor --project --offline"},
 	},
 }
 

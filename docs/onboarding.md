@@ -282,7 +282,7 @@ done    4 change(s) applied
 ```
 
 To update, one person runs `livery update --project`, reviews the diff and commits. CI checks
-drift with `livery doctor --project` (see CI).
+drift with `livery doctor --project --offline` (see CI).
 
 ## CI
 
@@ -316,32 +316,28 @@ jobs:
       - run: livery check
 ```
 
-`livery doctor --project` in a project (the shared repository is fetched from the address in
-`.livery/config.json`, so a private one needs the deploy key):
+`livery doctor --project --offline` verifies the committed install from the project checkout.
+Set the repository variable `LIVERY_VERSION` to a pinned release that supports `--offline`.
 
 ```yaml
 on: [push, pull_request]
 jobs:
-  doctor:
+  verify-project:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Install livery
+        env:
+          LIVERY_VERSION: ${{ vars.LIVERY_VERSION }}
         run: |
-          v=0.1.0
+          v="$LIVERY_VERSION"
           f=livery-$v-linux-amd64
           base=https://github.com/Pnakoryn/livery/releases/download/v$v
           curl -fsSLO $base/$f
           curl -fsSLO $base/SHA256SUMS
           sha256sum -c --ignore-missing SHA256SUMS
           sudo install -m 755 $f /usr/local/bin/livery
-      - name: Deploy key for a private shared repository
-        run: |
-          mkdir -p ~/.ssh
-          printf '%s\n' "${{ secrets.LIVERY_DEPLOY_KEY }}" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan <host of the shared repository> >> ~/.ssh/known_hosts
-      - run: livery doctor --project
+      - run: livery doctor --project --offline
 ```
 
 ## From an existing repository

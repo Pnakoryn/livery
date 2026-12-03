@@ -52,6 +52,35 @@ type EntryKeys struct {
 	Keys      []string
 }
 
+// ListKind distinguishes JSON strings and objects with the same decoded list name.
+type ListKind byte
+
+// The list kinds correspond to the first byte of a JSON string or object.
+const (
+	ListString ListKind = '"'
+	ListObject ListKind = '{'
+)
+
+// ListFormat describes the type a harness installs in the array at Key. A Key
+// ending in "." matches any key below that prefix.
+type ListFormat struct {
+	Path, Key string
+	Kind      ListKind
+}
+
+// ListFormatter describes the element types of arrays the adapter manages.
+type ListFormatter interface {
+	ListFormats(Env) []ListFormat
+}
+
+// ListFormatsOf returns the formats declared by a, if any.
+func ListFormatsOf(a Adapter, env Env) []ListFormat {
+	if f, ok := a.(ListFormatter); ok {
+		return f.ListFormats(env)
+	}
+	return nil
+}
+
 // Plan is everything one adapter wants. Root is the harness folder (for the empty-directory
 // cleanup).
 type Plan struct {
@@ -60,6 +89,8 @@ type Plan struct {
 	Entries []Entry
 	// EntryKeys are the keys livery owns in the entries of each shared object (see EntryKeys).
 	EntryKeys []EntryKeys
+	// ListFormats describes owned list elements for removal.
+	ListFormats []ListFormat
 	// Notes are lines the report prints after the changes; they never change the exit code.
 	Notes []string
 }

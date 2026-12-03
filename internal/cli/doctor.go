@@ -25,8 +25,12 @@ import (
 func doctor(args []string, stdout io.Writer, env adapter.Env) error {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	project := projectFlag(fs, "check the project around the working directory")
+	offline := fs.Bool("offline", false, "verify the project lock and owned content without fetching the source (requires --project)")
 	if err := parseFlags("doctor", fs, args); err != nil {
 		return err
+	}
+	if *offline && !*project {
+		return exit.Usagef("doctor: --offline requires --project; run livery doctor --project --offline")
 	}
 	env, err := scoped(env, *project, false)
 	if err != nil {
@@ -34,6 +38,9 @@ func doctor(args []string, stdout io.Writer, env adapter.Env) error {
 	}
 	if *project {
 		_, _ = fmt.Fprintf(stdout, "project: %s\n", env.Project)
+	}
+	if *offline {
+		return doctorOffline(stdout, env)
 	}
 	projectNote(stdout, env, "doctor")
 	d := &doctorRun{report: report{w: stdout}, env: env}

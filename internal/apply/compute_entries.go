@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"syscall"
 
 	"github.com/Pnakoryn/livery/internal/adapter"
@@ -23,15 +22,6 @@ type entryID struct {
 
 // listValue is the JSON of a list element, the Old and New of its actions.
 func listValue(s string) []byte { return []byte(content.JSONString(s)) }
-
-// elemValue is the JSON of the list element named name: the name itself for an object (named by
-// its canonical JSON), the JSON string for a string.
-func elemValue(name string) []byte {
-	if strings.HasPrefix(name, "{") && json.Valid([]byte(name)) {
-		return []byte(name)
-	}
-	return listValue(name)
-}
 
 func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Result) ([]Action, error) {
 	wanted := map[entryID]adapter.Entry{}
@@ -57,24 +47,13 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 			order = append(order, id)
 		}
 	}
-	type objID struct{ path, key string }
-	ownKeys := map[objID][]string{}
+	ownKeys := map[entryObject][]string{}
+	var listFormats []adapter.ListFormat
 	for _, p := range plans {
+		listFormats = append(listFormats, p.ListFormats...)
 		for _, k := range p.EntryKeys {
-			ownKeys[objID{filepath.Clean(k.Path), k.Key}] = k.Keys
+			ownKeys[entryObject{filepath.Clean(k.Path), k.Key}] = append([]string{}, k.Keys...)
 		}
-	}
-	// diskSum is the checksum of an entry on disk: of livery's keys only when the object has
-	// EntryKeys and the value is a JSON object; extra are then the other keys of the value.
-	diskSum := func(id entryID, disk json.RawMessage) (sum string, extra []member, err error) {
-		if keys, ok := ownKeys[objID{id.path, id.key}]; ok {
-			if own, rest, isObj := splitKeys(disk, keys); isObj {
-				sum, err = lock.SumJSON(compact(own))
-				return sum, rest, err
-			}
-		}
-		sum, err = lock.SumJSON(disk)
-		return sum, nil, err
 	}
 	owned := map[entryID]string{}
 	for _, m := range old.Merged {
@@ -88,7 +67,7 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 	blockedPaths := map[string]bool{}
 	// onDisk reads the entry; blocked is true when the shared file's path is a directory or
 	// sits under a regular file: livery writes nothing there, the place is the user's.
-	onDisk := func(id entryID) (v json.RawMessage, ok, blocked bool, err error) {
+	onDisk := func(id entryID, kind adapter.ListKind) (v json.RawMessage, ok, blocked bool, err error) {
 		if blockedPaths[id.path] {
 			return nil, false, true, nil
 		}
@@ -117,11 +96,8 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 			docs[id.path] = d
 		}
 		if id.list {
-			ok, err := d.hasItem(id.key, id.name)
-			if err != nil || !ok {
-				return nil, false, false, err
-			}
-			return elemValue(id.name), true, false, nil
+			v, err := d.listElement(id.key, id.name, kind)
+			return v, v != nil, false, err
 		}
 		entries, err := d.Entries(id.key)
 		if err != nil {
@@ -165,7 +141,7 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 			return nil, exit.Usagef("%s: the value of entry %q under %q from %s is not valid JSON (%v); fix it in the shared repository%s", id.path, id.name, id.key, e.Origin, err, personalHint(scope.Project))
 		}
 		a := Action{Path: id.path, Key: id.key, Name: id.name, New: e.Value, Origin: e.Origin}
-		disk, present, blocked, err := onDisk(id)
+		disk, present, blocked, err := onDisk(id, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -174,7 +150,7 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 		var extra []member
 		if present {
 			a.Old = disk
-			sum, rest, err := diskSum(id, disk)
+			sum, rest, err := entrySum(disk, ownKeys[entryObject{id.path, id.key}])
 			if err != nil {
 				return nil, exit.Findingf("%s: entry %q under %q is not valid JSON; fix the file, then run livery again", id.path, id.name, id.key)
 			}
@@ -199,7 +175,7 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 		if _, ok := wanted[id]; ok {
 			continue
 		}
-		disk, present, blocked, err := onDisk(id)
+		disk, present, blocked, err := onDisk(id, listKind(listFormats, id.path, id.key))
 		if err != nil {
 			return nil, err
 		}
@@ -210,7 +186,7 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 			// livery's to remove.
 			st.MatchesRecorded = true
 		case present:
-			sum, _, err := diskSum(id, disk)
+			sum, _, err := entrySum(disk, ownKeys[entryObject{id.path, id.key}])
 			if err != nil {
 				return nil, exit.Findingf("%s: entry %q under %q is not valid JSON; fix the file, then run livery again", id.path, id.name, id.key)
 			}
@@ -225,6 +201,20 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 		res.Lock.Merged = append(res.Lock.Merged, lock.Merged{Path: k.path, Key: k.key, List: k.list, Entries: entries})
 	}
 	return actions, nil
+}
+
+type entryObject struct{ path, key string }
+
+// entrySum checksums the owned keys of an entry and returns the other keys for updates.
+func entrySum(disk json.RawMessage, keys []string) (sum string, extra []member, err error) {
+	if keys != nil {
+		if own, rest, isObj := splitKeys(disk, keys); isObj {
+			sum, err = lock.SumJSON(compact(own))
+			return sum, rest, err
+		}
+	}
+	sum, err = lock.SumJSON(disk)
+	return sum, nil, err
 }
 
 // splitKeys splits the JSON object v into its members whose key is in keys and the others,
@@ -267,13 +257,13 @@ func withExtra(want json.RawMessage, extra []member) json.RawMessage {
 // and it is gone). Present and owned: nothing. Present and not owned: adopted into the lock
 // (the file is not written), so uninstall removes it. A linked config file (blocked) is kept.
 func computeItem(id entryID, e adapter.Entry, owned map[entryID]string,
-	onDisk func(entryID) (json.RawMessage, bool, bool, error), record func(entryID, string),
+	onDisk func(entryID, adapter.ListKind) (json.RawMessage, bool, bool, error), record func(entryID, string),
 ) (Action, error) {
 	a := Action{Path: id.path, Key: id.key, Name: id.name, List: true, New: listValue(id.name), Origin: e.Origin}
 	if len(e.Value) > 0 {
 		a.New = []byte(id.name) // an object element: its canonical JSON
 	}
-	disk, present, blocked, err := onDisk(id)
+	disk, present, blocked, err := onDisk(id, elementKind(a.New))
 	if err != nil {
 		return Action{}, err
 	}

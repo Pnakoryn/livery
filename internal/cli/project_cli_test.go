@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -448,7 +449,7 @@ func TestUpdateProjectLockWithoutSchemaKeyRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before := bytes.Replace(b, []byte("  \"schema\": 2,\n"), nil, 1)
+	before := regexp.MustCompile(`  "schema": [0-9]+,`+"\n").ReplaceAll(b, nil)
 	if bytes.Equal(before, b) {
 		t.Fatalf("no schema key in %s", b)
 	}
