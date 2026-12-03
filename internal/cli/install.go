@@ -210,7 +210,7 @@ func strictFinding(result apply.Result, count int) error {
 
 // applyChange applies c and writes the lock, then prints the way back to a newer release, one
 // "edited" line per item the user edited, hint (when not empty) and the "done" line. Edited
-// items and missing machine registrations produce a finding after independent changes apply.
+// items and deferred list entries make it return a Finding after writing the lock.
 func applyChange(c *change, stdout io.Writer, env adapter.Env, hint string) error {
 	p := c.p
 	lockPath := paths.LockFile(env)
@@ -243,12 +243,10 @@ func applyChange(c *change, stdout io.Writer, env adapter.Env, hint string) erro
 	if n := appliedCount(p.Result); n > 0 {
 		_, _ = fmt.Fprintf(stdout, "done    %d change(s) applied\n", n)
 	}
-	if env.Project == "" {
-		for _, a := range p.Result.Actions {
-			if a.Op == apply.MissingEntry {
-				return exit.Findingf("%s: missing or modified; restore the recorded list elements shown above, then run %s",
-					actionName(env, a), p.Result.UpdateCmd())
-			}
+	for _, a := range p.Result.Actions {
+		if a.Op == apply.MissingEntry {
+			return exit.Findingf("%s: missing or modified; restore the recorded list elements shown above, then run %s",
+				actionName(env, a), p.Result.UpdateCmd())
 		}
 	}
 	if len(c.edited) == 0 {
