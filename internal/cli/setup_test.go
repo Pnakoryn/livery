@@ -258,6 +258,10 @@ func TestSetupFlagErrors(t *testing.T) {
 		{[]string{"--source", src, "--harness", ""}, "--harness"},
 		{[]string{"--source", src, "--harness", "nope"}, "--harness"},
 		{[]string{"--source", src, "--channel", "nightly"}, "--channel"},
+		{[]string{"--source", src, "--channel", "v0.1.0", "--expect-commit", ""}, "--expect-commit"},
+		{[]string{"--source", src, "--channel", "v0.1.0", "--expect-commit", "HEAD"}, "--expect-commit"},
+		{[]string{"--source", src, "--channel", "next", "--expect-commit", strings.Repeat("a", 40)}, "--expect-commit"},
+		{[]string{"--source", src, "--expect-commit", strings.Repeat("a", 40)}, "--expect-commit"},
 		{[]string{"--source", src, "--team", "Bad_Team"}, "--team"},
 	}
 	for _, tc := range tests {

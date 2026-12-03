@@ -249,11 +249,13 @@ Keep such an item in `base/`.
 ## Release rules
 
 - A release is a tag `vX.Y.Z`; `stable` installs the highest one.
-- Never move a tag. livery warns every developer who had it:
-  `warning: tag v0.2.0 moved from 6d3682bb5d3c to 3e3d73e0b353 since the last run; a release tag should never change, ask the owner of the shared repository`.
-  Publish a change as a new, higher tag.
-- A developer goes back with `livery setup --channel <tag>` (for example `v0.1.0`).
-- Delete no tag a developer may be fixed on.
+- Protect release tags on your Git host against updates and deletion. Publish each change
+  under a new, higher tag.
+- When a release tag points to a different commit than the current lock or an explicit pin
+  records, livery stops and reports both full commit IDs. Restore the original tag if it
+  was moved.
+- Developers can use the printed rollback command, which includes
+  `livery setup --channel <tag> --expect-commit <full-commit-id>`.
 
 ## A project
 

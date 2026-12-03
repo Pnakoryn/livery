@@ -58,14 +58,16 @@ func gitEnv() []string {
 		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com", "GIT_COMMITTER_DATE=2020-01-01T00:00:00Z")
 }
 
-func git(t *testing.T, dir string, args ...string) {
+func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	cmd.Env = gitEnv()
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	if err != nil {
 		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
+	return strings.TrimSpace(string(out))
 }
 
 func copyTree(t *testing.T, from, to string) {
@@ -593,6 +595,13 @@ func TestJourneys(t *testing.T) {
 		j.has(out, "next (")
 		if s := readFile(t, j.path(".kiro/steering/commits.md")); !strings.Contains(s, "Untagged commit rules.") {
 			t.Errorf("next did not install the untagged commit:\n%s", s)
+		}
+		commit(t, j.src, "", func() {
+			writeFile(t, filepath.Join(j.src, "base/instructions/commits.md"), "Updated default branch rules.\n")
+		})
+		j.expect(0, "update")
+		if s := readFile(t, j.path(".kiro/steering/commits.md")); !strings.Contains(s, "Updated default branch rules.") {
+			t.Errorf("next did not update to the default branch head:\n%s", s)
 		}
 	})
 

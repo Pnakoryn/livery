@@ -45,7 +45,8 @@ livery setup --source <address> --harness claude --team ""
 ```
 
 Flags: `--source <address>`, `--harness <name>` (kiro, claude or opencode; repeat for several),
-`--team <name>` (repeat for several), `--channel <channel>`, `--project`, `--plan`. Only `--source`
+`--team <name>` (repeat for several), `--channel <channel>`, `--expect-commit <commit>`,
+`--project`, `--plan`. Only `--source`
 together with `--harness` and `--team` (or an existing config that holds them) asks nothing. With
 no terminal, `setup` never asks. On the first setup `--source` is required (exit 2 without it); without `--harness` it installs for every harness folder it finds (exit 2 when there is none); without `--team` it installs no team. Give explicit choices, with `--team ""` for no team. A later `setup` keeps the saved source, harnesses and teams unless the flag is given, so `livery setup --channel next` needs no `--source`. `--plan` shows
 what would change and writes nothing, except a copy of the shared repository in the cache; a diff
@@ -59,7 +60,7 @@ $ livery update
 livery update: /home/you/team-setup v0.1.0 -> v0.2.0 (44a2de2c5ef0)
 write   ~/.claude/rules/small.md
 write   ~/.kiro/steering/small.md
-to go back: livery setup --channel v0.1.0
+to go back: livery setup --channel v0.1.0 --expect-commit <full-commit-id>
 done    2 change(s) applied
 ```
 
@@ -84,11 +85,11 @@ write   ~/.kiro/steering/small.md
 plan    nothing was written; run the same command without --plan to apply
 ```
 
-To try a release, update to it and look at the result. The `to go back` line is the command that
-installs the old release again:
+To go back to a previous release, copy the `to go back` command from your terminal. It includes
+the previous release's full commit ID:
 
 ```console
-$ livery setup --channel v0.1.0
+$ livery setup --channel v0.1.0 --expect-commit <full-commit-id>
 livery setup: /home/you/team-setup v0.2.0 -> v0.1.0 (67c8740ddb74)
 remove  ~/.claude/rules/small.md
 remove  ~/.kiro/steering/small.md
@@ -105,6 +106,18 @@ Your **channel** says which release you follow. Set it with `livery setup --chan
 | `stable` (default) | the newest `vX.Y.Z` tag |
 | `next` | the newest commit on the default branch |
 | `vX.Y.Z` | exactly that release |
+
+For an automated install of an exact release, pass the full Git commit ID you expect:
+
+```sh
+livery setup --source <address> --channel v1.2.3 --expect-commit <full-commit-id>
+```
+
+If the tag points to a different commit than the expected ID or the ID already recorded for that
+source and tag in the current lock, livery reports both IDs and exits 1 before making changes.
+An exact tag on a fresh install without `--expect-commit` resolves to the commit the source
+serves at the time. Livery saves an explicit expectation for future runs and clears it when
+you change the source or channel.
 
 To look at another channel before you switch, run `livery setup --channel next --plan`; it
 changes nothing.

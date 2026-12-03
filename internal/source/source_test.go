@@ -303,8 +303,10 @@ func TestCanonical(t *testing.T) {
 	repo := newRepo(t)
 	t.Chdir(filepath.Dir(repo))
 	rel := "./" + filepath.Base(repo)
-	if got := Canonical(rel); got != repo {
-		t.Errorf("Canonical(%q) = %q, want %q", rel, got, repo)
+	for _, s := range []string{rel, repo + "/", repo + "/."} {
+		if got := Canonical(s); got != repo {
+			t.Errorf("Canonical(%q) = %q, want %q", s, got, repo)
+		}
 	}
 	for _, s := range []string{"missing/dir", "https://example.com/r.git", "git@host:team/r.git", repo, ""} {
 		if got := Canonical(s); got != s {

@@ -182,11 +182,12 @@ write   ~/.kiro/steering/review.md
 write   ~/.kiro/steering/work.md
 note    mcp github: GITHUB_TOKEN is not set in this shell; set it before you start your coding agent
 saved   ~/.config/livery/config.json
-to go back: livery setup --channel v0.2.0
+to go back: livery setup --channel v0.2.0 --expect-commit <full-commit-id>
 done    12 change(s) applied
 ```
-To go back to the old release, use the `to go back` command; to remove what livery installed, run
-`livery uninstall` (add `--plan` to look first).
+To go back to the old release, copy the `to go back` command from your terminal. It includes the
+full commit ID of the previous release and stops if the tag points to a different commit. To remove
+what livery installed, run `livery uninstall` (add `--plan` to look first).
 
 Check the result at any time. A line that starts with `finding` usually has a fix after `->` (some
 messages name the fix themselves), and `doctor` then exits with 1. What every line word means is

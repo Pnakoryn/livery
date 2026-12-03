@@ -164,7 +164,7 @@ func (d *doctorRun) checkHarnesses(cfg config.Config) {
 // false when that fails.
 func (d *doctorRun) checkSource(cfg config.Config) (engine.Prepared, bool) {
 	fetcher := &engine.Fetcher{Retry: "livery doctor" + projectArg(d.env)}
-	if _, _, err := engine.Teams(fetcher, d.env, cfg.Source, cfg.Channel); err != nil {
+	if _, err := engine.Teams(fetcher, d.env, cfg, d.old); err != nil {
 		d.line("finding", "source", exit.OneLine(err, " "), fmt.Sprintf("check \"source\" in %s", paths.ConfigFile(d.env)))
 		return engine.Prepared{}, false
 	}
@@ -181,9 +181,6 @@ func (d *doctorRun) checkSource(cfg config.Config) (engine.Prepared, bool) {
 			d.line("finding", "install", exit.OneLine(err, " "), "")
 		}
 		return p, false
-	}
-	if p.MovedTag != "" {
-		d.line("info", "tag", fmt.Sprintf("%s moved from %s to %s", p.Resolved.Tag, p.TagFrom, p.TagTo), "")
 	}
 	if c := cfg.Channel; c != "stable" && c != "next" && p.Resolved.Newest != "" && source.Newer(p.Resolved.Newest, c) {
 		d.line("info", "release", fmt.Sprintf("%s is the newest release, the channel is pinned to %s", p.Resolved.Newest, c), "livery setup"+projectArg(d.env)+" --channel stable")

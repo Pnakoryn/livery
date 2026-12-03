@@ -34,7 +34,8 @@ One name per thing, in the docs, the help and the messages.
 
 Most commands take `--plan` (show the change, write nothing) and `--project` (work on the project
 around the working directory, not the machine). Other flags: `setup` takes `--source`,
-`--channel`, `--harness`, `--team`; `list` takes `--source`, `--channel`, `--installed`; `import`
+`--channel`, `--expect-commit`, `--harness`, `--team`; `list` takes `--source`, `--channel`,
+`--installed`; `import`
 takes `--from`, `--into`, `--team`, `--only`. See [developers.md](developers.md) for developers'
 use and [maintainers.md](maintainers.md) for `check`.
 
@@ -54,6 +55,9 @@ while the import continues. `--from` can be repeated only with `--project`. The 
 | Personal layer | `~/.config/livery/personal/` |
 | Project configuration and lock | `<project>/.livery/config.json`, `<project>/.livery/lock.json` (commit them) |
 | Cache | `~/.cache/livery/` |
+
+Setup saves `--expect-commit` as the optional `expectCommit` configuration key for an exact release
+channel. The saved ID is checked against the source before applying the release.
 
 `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` move them when set to an absolute path. Deleting the cache
 is safe: the next run that fetches (`setup`, `update`, `list`, `doctor`) fetches the shared
@@ -170,8 +174,7 @@ Lines that do not start with a word of the table:
 
 | Line starts with | Meaning |
 | --- | --- |
-| `warning:` | something to act on that is not a finding, for example a release tag that moved since the last run |
-| `to go back:` | (`update`) the command that returns to the release you had before |
+| `to go back:` | the command that returns to the previous release, with its full commit ID |
 | `fixed on <release>:` | (`update`, `setup`) your channel is one release, so `update` installs nothing newer; the line names the command that follows releases again |
 | `left out:` | (`import`) how many items were not imported because livery installed them |
 | `full diff:` | (`setup` in a terminal) the command that prints the full diff, asked before `Apply?` |

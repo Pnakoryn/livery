@@ -23,7 +23,7 @@ type Resolved struct {
 	Source  string
 	Channel string
 	Tag     string // empty for channel next
-	Commit  string // full 40-hex id
+	Commit  string // full Git commit ID
 	Newest  string // the newest vX.Y.Z tag in the cache after the fetch; empty when there is none
 }
 
@@ -141,11 +141,23 @@ func ShortCommit(c string) string {
 	return c
 }
 
-// Canonical makes a relative path that exists on disk absolute and clean; anything else (URLs,
-// user@host:path, absolute or missing paths) is returned unchanged.
+// ValidCommit reports whether s is a full Git commit ID in hexadecimal.
+func ValidCommit(s string) bool {
+	if len(s) != sha256.Size*2 && len(s) != 40 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
+// Canonical cleans absolute local paths and makes existing relative local paths absolute.
+// Remote addresses and missing relative paths are returned unchanged.
 func Canonical(src string) string {
-	if src == "" || filepath.IsAbs(src) {
+	if src == "" || !isLocalPath(src) {
 		return src
+	}
+	if filepath.IsAbs(src) {
+		return filepath.Clean(src)
 	}
 	if _, err := os.Stat(src); err == nil {
 		if abs, err := filepath.Abs(src); err == nil {
