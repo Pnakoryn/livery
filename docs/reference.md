@@ -29,14 +29,24 @@ One name per thing, in the docs, the help and the messages.
 | `import` | write a harness folder into a shared repository folder; never commits |
 | `list` | show the teams and items a shared repository offers, or with `--installed` what is installed |
 | `check` | validate and scan a shared repository working tree or Git export (`--ref REF`) |
-| `doctor` | one line per check, exit 1 on a finding. Use `--project --offline` to verify the committed install from the lock without fetching the source |
+| `doctor` | one line per check, exit 1 on a finding. Use `--project --offline` to verify saved project selections and owned content against the lock without fetching the source |
 | `version` | print the version |
 
-`livery doctor --project --offline` checks owned file contents and the owner execute bit
-tracked by Git, owned fields of JSON map entries, and list membership. A modified list element appears as missing
-or modified because its value identifies it. The check uses the lock in the working tree as
-its baseline. With older locks it reports any files whose executable mode cannot be verified.
-Use `livery update --project` to record the modes, then commit the updated lock.
+`livery doctor --project --offline` validates `.livery/config.json` and checks its source,
+channel, optional `expectCommit`, harness selection, and ordered team list against
+`.livery/lock.json`. If they disagree, restore the matching config from Git or run
+`livery update --project --strict` and commit the config, lock, and installed changes.
+The check works in a clean clone without the source, a source cache, Git, or harness binaries.
+
+The lock in the working tree provides the baseline for owned file contents, the owner execute
+bit tracked by Git, owned fields of JSON map entries, and list membership. A modified list
+element appears as missing or modified because its value identifies it. Identical files and
+entries kept as user-owned during installation are outside this baseline, so changes to them
+are invisible to offline doctor. Use `setup` or `update` with `--adopt` to take ownership of
+matches explicitly. Uninstall can remove adopted content.
+
+With older supported locks, offline doctor reports any owned files whose executable mode is
+unverified. Use `livery update --project` to record the modes, then commit the updated lock.
 
 Most commands take `--plan` (show the change, write nothing) and `--project` (work on the project
 around the working directory, not the machine). Other flags: `setup` takes `--source`,

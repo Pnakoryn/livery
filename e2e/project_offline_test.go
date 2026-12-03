@@ -12,6 +12,80 @@ import (
 	"testing"
 )
 
+func TestJourneyProjectOfflineSelections(t *testing.T) {
+	j := newJourney(t)
+	project := t.TempDir()
+	j.cwd = project
+	git(t, project, "init", "-q", "-b", "main")
+	commit := git(t, j.src, "rev-parse", "v0.1.0^{commit}")
+	const unowned = ".claude/skills/openapi/SKILL.md"
+	writeFile(t, filepath.Join(project, unowned), readFile(t, filepath.Join(j.src, "teams/api/skills/openapi/SKILL.md")))
+	out, _ := j.expect(0, "setup", "--project", "--source", j.src,
+		"--channel", "v0.1.0", "--expect-commit", commit, "--harness", "claude",
+		"--harness", "opencode", "--team", "api", "--team", "web")
+	j.has(out, "kept, yours: "+unowned+" (matches; eligible for --adopt)")
+	git(t, project, "add", "-A")
+	git(t, project, "commit", "-q", "-m", "setup")
+	clone := filepath.Join(t.TempDir(), "clone")
+	git(t, filepath.Dir(clone), "clone", "-q", project, clone)
+	if err := os.Rename(j.src, filepath.Join(filepath.Dir(j.src), "unavailable")); err != nil {
+		t.Fatal(err)
+	}
+	local := &journey{t: t, cwd: clone, home: t.TempDir(), env: []string{"PATH=" + t.TempDir()}}
+	args := []string{"doctor", "--project", "--offline"}
+	out, _ = local.expect(0, args...)
+	local.has(out, "saved project selections match the lock")
+
+	path := filepath.Join(clone, ".livery/config.json")
+	good := readFile(t, path)
+	for _, tt := range []struct {
+		name  string
+		value any
+		want  string
+	}{
+		{"source", "https://example.invalid/repo.git", "on source"},
+		{"channel", "v0.2.0", "on channel"},
+		{"expectCommit", strings.Repeat("0", len(commit)), "on expectCommit"},
+		{"harnesses", []string{"claude"}, "on harnesses"},
+		{"teams", []string{"web", "api"}, "on teams"},
+		{"harnesses", []string{"opencode", "claude"}, ""},
+		{"expectCommit", strings.ToUpper(commit), ""},
+		{"expectCommit", "", ""},
+	} {
+		var cfg map[string]any
+		if err := json.Unmarshal([]byte(good), &cfg); err != nil {
+			t.Fatal(err)
+		}
+		cfg[tt.name] = tt.value
+		data, err := json.Marshal(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, path, string(data))
+		if tt.want == "" {
+			local.expect(0, args...)
+			continue
+		}
+		out, _ := local.expect(1, args...)
+		local.has(out, "finding  selections:", ".livery/config.json", ".livery/lock.json",
+			tt.want, "livery update --project --strict", "owned content matches the lock")
+	}
+	writeFile(t, path, "{")
+	out, _ = local.expect(1, args...)
+	local.has(out, "finding  config:", ".livery/config.json", "livery setup --project")
+	writeFile(t, path, strings.Replace(good, `"claude"`, `"unknown"`, 1))
+	out, _ = local.expect(1, args...)
+	local.has(out, "finding  config:", "unknown harness")
+	writeFile(t, path, good)
+	writeFile(t, filepath.Join(clone, unowned), "user edit")
+	before := walk(t, clone, ".git")
+	local.expect(0, args...)
+	sameWalk(t, "offline doctor and clone", before, walk(t, clone, ".git"))
+	if entries, err := os.ReadDir(local.home); err != nil || len(entries) != 0 {
+		t.Fatalf("offline doctor touched HOME: %v, %v", entries, err)
+	}
+}
+
 func TestJourneyProjectOffline(t *testing.T) {
 	j := newJourney(t)
 	const group = `{"hooks":[{"command":"guard.sh","onFailure":"block","type":"command"}],"matcher":"Bash"}`
