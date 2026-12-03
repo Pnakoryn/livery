@@ -325,37 +325,25 @@ func Cached(cacheDir, source, channel, tag, commit string) (Resolved, error) {
 	return res, nil
 }
 
-// Export writes the files of r's commit to cacheDir/tree/<commit> and returns that directory.
-// An existing directory is reused unchecked.
-func Export(cacheDir string, r Resolved) (dir string, err error) {
-	dir = filepath.Join(cacheDir, "tree", r.Commit)
-	if _, err := os.Stat(dir); err == nil {
-		return dir, nil
+// Export extracts the selected Git commit into a private, temporary directory in the cache.
+// The caller must call cleanup after reading the export.
+func Export(cacheDir string, r Resolved) (dir string, cleanup func(), err error) {
+	scratch, err := os.MkdirTemp(cacheDir, "export-")
+	if err != nil {
+		return "", nil, exit.Environmentf("cannot create an export in the cache %s: %v; check the cache permissions, then rerun livery", cacheDir, err)
+	}
+	cleanup = func() { _ = os.RemoveAll(scratch) }
+	dir = filepath.Join(scratch, "tree")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		cleanup()
+		return "", nil, exit.Environmentf("cannot create %s: %v; check the cache permissions, then rerun livery", dir, err)
 	}
 	repo := filepath.Join(cacheDir, "src", cacheName(r.Source))
-	tmp := fmt.Sprintf("%s.tmp-%d", dir, os.Getpid())
-	if err := os.RemoveAll(tmp); err != nil {
-		return "", exit.Environmentf("cannot clear %s: %v; remove it and run again", tmp, err)
+	if err := archiveCommit(repo, r.Commit, dir, false, "livery update"); err != nil {
+		cleanup()
+		return "", nil, err
 	}
-	if err := os.MkdirAll(tmp, 0o755); err != nil {
-		return "", exit.Environmentf("cannot create %s: %v; check the directory permissions", tmp, err)
-	}
-	fail := func(e error) (string, error) {
-		_ = os.RemoveAll(tmp)
-		return "", e
-	}
-
-	if err := archiveCommit(repo, r.Commit, tmp, false, "livery update"); err != nil {
-		return fail(err)
-	}
-	if err := os.Rename(tmp, dir); err != nil {
-		if _, serr := os.Stat(dir); serr == nil {
-			_ = os.RemoveAll(tmp)
-			return dir, nil
-		}
-		return fail(exit.Environmentf("cannot move %s to %s: %v", tmp, dir, err))
-	}
-	return dir, nil
+	return dir, cleanup, nil
 }
 
 func archiveCommit(repo, commit, dir string, includeAllow bool, retry string) error {
@@ -363,7 +351,7 @@ func archiveCommit(repo, commit, dir string, includeAllow bool, retry string) er
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(gp, "--git-dir", repo, "archive", "--format=tar", commit)
+	cmd := exec.Command(gp, "--no-replace-objects", "--git-dir", repo, "archive", "--format=tar", commit)
 	cmd.Env = GitEnv("GIT_TERMINAL_PROMPT=0")
 	var errb bytes.Buffer
 	cmd.Stderr = &errb
