@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -54,7 +55,8 @@ type Item struct {
 
 // Manifest is livery.json at the root of the shared repository.
 type Manifest struct {
-	Schema int `json:"schema"`
+	Schema           int        `json:"schema"`
+	TeamCombinations [][]string `json:"team_combinations,omitempty"`
 }
 
 // MCPNameRule is the rule for the name of an MCP server, as shown in messages.
@@ -337,15 +339,15 @@ func ReadManifest(fsys fs.FS) (Manifest, error) {
 		if err == nil {
 			err = errors.New("not a JSON object")
 		}
-		return Manifest{}, exit.Usagef("livery.json: %v; the file must be {\"schema\": 1} and nothing else", err)
+		return Manifest{}, exit.Usagef("livery.json: %v; fix the JSON object and run livery check", err)
 	}
 	var extra json.RawMessage
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
-		return Manifest{}, exit.Usagef("livery.json: unexpected data after the JSON object; the file must be {\"schema\": 1}")
+		return Manifest{}, exit.Usagef("livery.json: unexpected data after the JSON object; remove it and run livery check")
 	}
 	for k := range raw {
-		if k != "schema" {
-			return Manifest{}, exit.Usagef("livery.json: unknown key %q; the file must be {\"schema\": 1} and nothing else", k)
+		if k != "schema" && k != "team_combinations" {
+			return Manifest{}, exit.Usagef("livery.json: unknown key %q; remove it and run livery check", k)
 		}
 	}
 	var m Manifest
@@ -355,5 +357,38 @@ func ReadManifest(fsys fs.FS) (Manifest, error) {
 	if m.Schema > 1 {
 		return Manifest{}, exit.Environmentf("livery.json: schema %d: this repository needs a newer livery; upgrade livery and run again", m.Schema)
 	}
+	if data, ok := raw["team_combinations"]; ok {
+		if err := json.Unmarshal(data, &m.TeamCombinations); err != nil || m.TeamCombinations == nil {
+			return Manifest{}, exit.Usagef("livery.json: team_combinations must be an array of team-name arrays; fix it and run livery check")
+		}
+		if err := validateTeamCombinations(m.TeamCombinations); err != nil {
+			return Manifest{}, err
+		}
+	}
 	return m, nil
+}
+
+func validateTeamCombinations(combinations [][]string) error {
+	seen := map[string]bool{}
+	for i, names := range combinations {
+		if len(names) < 2 {
+			return exit.Usagef("livery.json: team_combinations entry %d needs at least two teams; fix it and run livery check", i+1)
+		}
+		sorted := slices.Clone(names)
+		slices.Sort(sorted)
+		for j, name := range sorted {
+			if !ValidName(name) {
+				return exit.Usagef("livery.json: team_combinations entry %d has invalid team name %q; fix it and run livery check", i+1, name)
+			}
+			if j > 0 && name == sorted[j-1] {
+				return exit.Usagef("livery.json: team_combinations entry %d repeats %q; remove the duplicate and run livery check", i+1, name)
+			}
+		}
+		key := strings.Join(sorted, ",")
+		if seen[key] {
+			return exit.Usagef("livery.json: team_combinations entry %d repeats the combination %s; remove the duplicate and run livery check", i+1, key)
+		}
+		seen[key] = true
+	}
+	return nil
 }

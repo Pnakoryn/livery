@@ -23,7 +23,13 @@ type entryID struct {
 // listValue is the JSON of a list element, the Old and New of its actions.
 func listValue(s string) []byte { return []byte(content.JSONString(s)) }
 
-func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Result) ([]Action, error) {
+// CheckEntryCollisions checks the entries in rendered plans without reading installed files.
+func CheckEntryCollisions(plans []adapter.Plan) error {
+	_, _, err := wantedEntries(plans, "")
+	return err
+}
+
+func wantedEntries(plans []adapter.Plan, hint string) (map[entryID]adapter.Entry, []entryID, error) {
 	wanted := map[entryID]adapter.Entry{}
 	var order []entryID
 	for _, p := range plans {
@@ -32,20 +38,28 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 				// An object element is named by its canonical JSON.
 				c, err := lock.Canonical(e.Value)
 				if err != nil {
-					return nil, exit.Usagef("%s: an element of %q from %s is not valid JSON (%v); fix it in the shared repository%s", filepath.Clean(e.Path), e.Key, e.Origin, err, personalHint(scope.Project))
+					return nil, nil, exit.Usagef("%s: an element of %q from %s is not valid JSON (%v); fix it in the shared repository%s", filepath.Clean(e.Path), e.Key, e.Origin, err, hint)
 				}
 				e.Name = string(c)
 			}
 			id := entryID{filepath.Clean(e.Path), e.Key, e.Name, e.List}
 			if prev, ok := wanted[id]; ok {
 				if id.list {
-					return nil, exit.Findingf("%s: element %q of %q wanted twice, by %s and by %s; remove one of them from the shared repository%s", id.path, id.name, id.key, prev.Origin, e.Origin, personalHint(scope.Project))
+					return nil, nil, exit.Findingf("%s: element %q of %q wanted twice, by %s and by %s; remove one of them from the shared repository%s", id.path, id.name, id.key, prev.Origin, e.Origin, hint)
 				}
-				return nil, exit.Findingf("%s: entry %q under %q wanted twice, by %s and by %s; remove one of them from the shared repository%s", id.path, id.name, id.key, prev.Origin, e.Origin, personalHint(scope.Project))
+				return nil, nil, exit.Findingf("%s: entry %q under %q wanted twice, by %s and by %s; remove one of them from the shared repository%s", id.path, id.name, id.key, prev.Origin, e.Origin, hint)
 			}
 			wanted[id] = e
 			order = append(order, id)
 		}
+	}
+	return wanted, order, nil
+}
+
+func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *Result) ([]Action, error) {
+	wanted, order, err := wantedEntries(plans, personalHint(scope.Project))
+	if err != nil {
+		return nil, err
 	}
 	ownKeys := map[entryObject][]string{}
 	var listFormats []adapter.ListFormat
