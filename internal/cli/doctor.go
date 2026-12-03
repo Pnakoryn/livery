@@ -25,7 +25,7 @@ import (
 func doctor(args []string, stdout io.Writer, env adapter.Env) error {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	project := projectFlag(fs, "check the project around the working directory")
-	offline := fs.Bool("offline", false, "verify the project lock and owned content without fetching the source (requires --project)")
+	offline := fs.Bool("offline", false, "verify saved project selections and owned content against the lock without fetching the source (requires --project)")
 	if err := parseFlags("doctor", fs, args); err != nil {
 		return err
 	}
@@ -47,7 +47,7 @@ func doctor(args []string, stdout io.Writer, env adapter.Env) error {
 	if !d.checkGit() {
 		return d.finish()
 	}
-	cfg, ok := d.checkConfig()
+	cfg, ok := d.checkConfig(env)
 	if !ok {
 		return d.finish()
 	}
@@ -94,9 +94,9 @@ func (d *doctorRun) checkGit() bool {
 }
 
 // checkConfig reads and validates the config; ok is false when it is missing or wrong.
-func (d *doctorRun) checkConfig() (config.Config, bool) {
-	fix := "livery setup" + projectArg(d.env)
-	cfgPath := paths.ConfigFile(d.env)
+func (r *report) checkConfig(env adapter.Env) (config.Config, bool) {
+	fix := "livery setup" + projectArg(env)
+	cfgPath := paths.ConfigFile(env)
 	cfg, found, err := config.Load(cfgPath, fix)
 	if err == nil && !found {
 		err = fmt.Errorf("%s does not exist", cfgPath)
@@ -105,10 +105,10 @@ func (d *doctorRun) checkConfig() (config.Config, bool) {
 		err = cfg.Validate(cfgPath, engine.Names(), fix)
 	}
 	if err != nil {
-		d.line("finding", "config", exit.OneLine(err, " "), fix)
+		r.line("finding", "config", exit.OneLine(err, " "), fix)
 		return cfg, false
 	}
-	d.line("ok", "config", cfgPath, "")
+	r.line("ok", "config", cfgPath, "")
 	return cfg, true
 }
 
