@@ -183,8 +183,8 @@ func TestJourneyProjectOffline(t *testing.T) {
 	if entries, err := os.ReadDir(local.home); err != nil || len(entries) != 0 {
 		t.Fatalf("offline doctor touched HOME: %v, %v", entries, err)
 	}
-	_, errs := local.expect(2, "doctor", "--offline")
-	local.has(errs, "--project")
+	out, _ = local.expect(1, "doctor", "--offline")
+	local.has(out, local.path(".config/livery/lock.json"), "is missing")
 	// Online diagnostics still try the configured source. Use a fresh cache.
 	online.home = t.TempDir()
 	out, _ = online.expect(1, "doctor", "--project")
@@ -295,6 +295,6 @@ func TestJourneyProjectOffline(t *testing.T) {
 	local.has(out, instruction+": symbolic link at "+instruction)
 	remove(lockPath)
 	symlink(filepath.Join(project, lockName), lockPath)
-	_, errs = local.expect(1, args...)
+	_, errs := local.expect(1, args...)
 	local.has(errs, lockName, "symbolic link")
 }
