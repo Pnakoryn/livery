@@ -241,6 +241,8 @@ and local `info/attributes`. Files marked `export-ignore` in the bundle layout a
 and `$Format:…$` placeholders remain literal. Keep unpublished files outside the bundle
 layout and commit any values that need to appear in an installed file. Run `livery check .`
 separately to scan the entire working tree, including unpublished and ignored files.
+If Git identifies a scan finding on an ignored path, Livery prints one hint about validating the
+committed candidate with `--ref`.
 
 When your CI switches to a Livery binary that reads raw Git objects, replace any
 step that validates a `git archive` of the bundle with

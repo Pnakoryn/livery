@@ -60,8 +60,16 @@ func check(args []string, stdout io.Writer, env adapter.Env) error {
 		}
 		dir = tree
 	}
+	var findingPaths []string
 	for _, l := range engine.Check(env, dir, version()) {
 		r.line(l.Status, l.Check, l.Detail, l.Fix)
+		if ref == "" && l.Status == "finding" && l.Path != "" {
+			findingPaths = append(findingPaths, l.Path)
+		}
+	}
+	if source.AnyIgnored(dir, findingPaths) {
+		r.line("info", "working tree", "the scan includes Git-ignored local files, and at least one has a finding",
+			"to validate the Git export of an already committed candidate, run livery check --ref REF DIR")
 	}
 	return r.finish()
 }
