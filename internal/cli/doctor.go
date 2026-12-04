@@ -25,12 +25,9 @@ import (
 func doctor(args []string, stdout io.Writer, env adapter.Env) error {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	project := projectFlag(fs, "check the project around the working directory")
-	offline := fs.Bool("offline", false, "verify saved project selections and owned content against the lock without fetching the source (requires --project)")
+	offline := fs.Bool("offline", false, "verify saved selections and owned content against the installed lock without fetching the source")
 	if err := parseFlags("doctor", fs, args); err != nil {
 		return err
-	}
-	if *offline && !*project {
-		return exit.Usagef("doctor: --offline requires --project; run livery doctor --project --offline")
 	}
 	env, err := scoped(env, *project, false)
 	if err != nil {

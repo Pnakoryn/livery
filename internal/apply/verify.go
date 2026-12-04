@@ -10,17 +10,22 @@ import (
 	"github.com/Pnakoryn/livery/internal/lock"
 )
 
-// VerifyProject compares a validated project lock against the working tree. It returns
+// VerifyInstalled compares a validated lock against the files on disk. It returns
 // all drift and the number of files whose executable bit is absent from the lock.
-func VerifyProject(project string, l lock.Lock, entryKeys []adapter.EntryKeys, formats []adapter.ListFormat, jsoncPaths []string) (findings []string, unknownModes int) {
-	scope := lock.Scope{Project: project}
+func VerifyInstalled(scope lock.Scope, l lock.Lock, roots []string, entryKeys []adapter.EntryKeys, formats []adapter.ListFormat, jsoncPaths []string) (findings []string, unknownModes int) {
+	bound := scope.Project
+	if bound == "" {
+		bound = scope.Home
+	} else {
+		roots = nil
+	}
 	read := func(p string) ([]byte, bool, bool) {
 		path := scope.Load(p)
-		if link := linkedElement(path, nil, project); link != "" {
+		if link := linkedElement(path, roots, bound); link != "" {
 			findings = append(findings, fmt.Sprintf("%s: symbolic link at %s", p, scope.Show(link)))
 			return nil, false, false
 		}
-		data, present, blocked, mode, err := readFile(path, nil, project)
+		data, present, blocked, mode, err := readFile(path, roots, bound)
 		switch {
 		case err != nil:
 			findings = append(findings, err.Error())
@@ -29,7 +34,7 @@ func VerifyProject(project string, l lock.Lock, entryKeys []adapter.EntryKeys, f
 		case !present:
 			findings = append(findings, p+": missing")
 		default:
-			return data, mode&projectExecBit != 0, true
+			return data, isExecutable(mode, scope.Project != ""), true
 		}
 		return nil, false, false
 	}

@@ -29,8 +29,24 @@ One name per thing, in the docs, the help and the messages.
 | `import` | write a harness folder into a shared repository folder; never commits |
 | `list` | show the teams and items a shared repository offers, or with `--installed` what is installed |
 | `check` | validate and scan a shared repository working tree or Git export (`--ref REF`) |
-| `doctor` | one line per check, exit 1 on a finding. Use `--project --offline` to verify saved project selections and owned content against the lock without fetching the source |
+| `doctor` | one line per check, exit 1 on a finding. Use `--offline` to verify saved selections and owned content against the installed lock |
 | `version` | print the version |
+
+Run `livery doctor --offline` to verify a machine install, or add `--project` to verify
+a project checkout. Both checks are read-only and work without the source, a source cache,
+Git, or harness binaries. Plain `livery doctor` still checks the source for updates.
+
+Machine verification compares the saved source, channel, optional `expectCommit`, harness
+selection, and ordered team list with the machine lock. It checks owned file contents, owned
+settings fields, and list elements, including hooks. Use the same harness-home environment
+variables as during installation. A harness directory may be a symlink, as during setup.
+Machine locks leave executable modes unverified.
+
+If machine verification finds drift, back up your edits before restoring files or settings.
+Keep edits you want to carry forward in the personal layer. When the source is available,
+use `livery update --plan` to review the intended changes before applying them. If the lock
+needs rebuilding, prefer a matching backup. With a fresh lock, review matching unowned content
+before using `livery setup --adopt` to take ownership.
 
 `livery doctor --project --offline` validates `.livery/config.json` and checks its source,
 channel, optional `expectCommit`, harness selection, and ordered team list against
@@ -69,7 +85,7 @@ Matching unowned content can stay in place, and `--adopt` can take ownership of 
 Strict mode checks conditions detected before applying changes. A failure during execution can
 still leave changes on disk, and the recovery lock records the work completed so far. A lock
 with `"partial": true` records skipped changes or an interrupted apply. Its tag and commit
-alone cannot verify a complete release install. Offline project verification reports such a
+alone cannot verify a complete release install. Offline verification reports such a
 lock as a finding. Older locks without this field may predate partial install reporting.
 
 An edited object in a settings list, such as a hook registration, has a different identity.

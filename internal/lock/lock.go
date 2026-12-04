@@ -82,7 +82,7 @@ func read(path string, s Scope) (l Lock, found bool, err error) {
 		return Lock{}, false, nil
 	}
 	if err != nil {
-		return Lock{}, false, exit.Environmentf("%s: cannot read the lock: %v; fix its permissions or remove it, then run livery doctor", path, err)
+		return Lock{}, false, exit.Environmentf("%s: cannot read the lock: %v; fix its permissions, then run livery doctor", path, err)
 	}
 	// Decode schema leniently first, so a newer lock with unknown fields still asks for an upgrade.
 	var head struct {
@@ -95,11 +95,10 @@ func read(path string, s Scope) (l Lock, found bool, err error) {
 	}
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(data, &obj) == nil && obj != nil && json.Unmarshal(data, &head) == nil && head.Schema < checksumSchema {
-		flag := ""
 		if s.Project != "" {
-			flag = " --project"
+			return Lock{}, false, exit.Findingf("%s: written by an older livery that this version cannot read; remove it, then run livery setup --project", path)
 		}
-		return Lock{}, false, exit.Findingf("%s: written by an older livery that this version cannot read; remove it, then run livery setup%s", path, flag)
+		return Lock{}, false, exit.Findingf("%s: written by an older livery that this version cannot read; back up the lock and installed content before moving the lock aside, then run livery setup --plan", path)
 	}
 	if err := decodeStrict(data, &l); err != nil {
 		return Lock{}, false, notLock(path, err)
@@ -124,7 +123,7 @@ func decodeStrict(data []byte, v any) error {
 }
 
 func notLock(path string, err error) error {
-	return exit.Findingf("%s: not a livery lock (%v); remove or move the file, then run livery setup to write a new one", path, err)
+	return exit.Findingf("%s: not a livery lock (%v); back up the lock and installed content before moving the lock aside, then run livery setup to write a new one", path, err)
 }
 
 // Write writes l to path atomically as JSON indented with two spaces and a trailing newline.
