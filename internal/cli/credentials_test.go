@@ -39,7 +39,7 @@ func TestSetupProjectRefusesCredentials(t *testing.T) {
 	env, proj := projEnv(t)
 	code, out, errs := runSetup(t, env, "", false, "--project", "--source", credAddr, "--harness", "kiro")
 	if code != int(exit.Usage) || strings.Contains(out+errs, "s3cr3tTok") || !strings.Contains(errs, "credential helper") ||
-		!strings.Contains(errs, "livery setup --project --source") {
+		!strings.Contains(errs, "livery setup --project --project-root=cwd --source") {
 		t.Fatalf("exit %d:\nstdout: %s\nstderr: %s", code, out, errs)
 	}
 	for _, p := range []string{filepath.Join(proj, ".livery", "config.json"), filepath.Join(proj, ".livery", "lock.json")} {

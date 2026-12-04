@@ -111,6 +111,28 @@ func runGit(dir string, args ...string) (stdout, stderr string, err error) {
 	return out.String(), errb.String(), err
 }
 
+// WorktreeRoot finds the Git working tree containing dir, including linked worktrees.
+// It returns "" when Git cannot find a valid working tree.
+func WorktreeRoot(dir string) string {
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return ""
+	}
+	out, _, err := runGit(dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return ""
+	}
+	root := strings.TrimSuffix(out, "\n")
+	if !filepath.IsAbs(root) {
+		return ""
+	}
+	rel, err := filepath.Rel(root, dir)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return root
+}
+
 func cacheName(source string) string {
 	base := strings.TrimRight(filepath.ToSlash(source), "/")
 	if base != "" {

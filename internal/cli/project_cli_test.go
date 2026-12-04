@@ -113,14 +113,16 @@ func TestSetupProject(t *testing.T) {
 func TestSetupProjectNestedChangesOuter(t *testing.T) {
 	t.Parallel()
 	src := enginetest.Source(t, files("skill v1\n"), "v0.1.0")
-	env, proj := projEnv(t)
-	setupProject(t, env, src)
+	env := inRepo(t, enginetest.Env(t))
+	proj := filepath.Join(env.Dir, "existing")
 	nested := filepath.Join(proj, "a", "b")
 	if err := os.MkdirAll(nested, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	env.Dir = proj
+	setupProject(t, env, src)
 	env.Dir = nested
-	code, out, errs := runSetup(t, env, "", false, "--project", "--harness", "kiro")
+	code, out, errs := runSetup(t, env, "", true, "--project", "--harness", "kiro", "--project-root=git")
 	if code != 0 {
 		t.Fatalf("exit %d: %s%s", code, out, errs)
 	}
@@ -388,7 +390,7 @@ func checkEditedFileAndFullDiffHints(t *testing.T) {
 	withKiro(t, genv)
 	src2 := enginetest.Source(t, teamFiles(), "v0.1.0")
 	code, out, errs = runSetup(t, genv, "2\n"+src2+"\n1\n1\ny\n", true)
-	if code != 0 || !strings.Contains(out, "full diff: livery setup --project --source "+src2+" --harness kiro --team web --plan\n") {
+	if code != 0 || !strings.Contains(out, "full diff: livery setup --project --source "+src2+" --harness kiro --team web --project-root=cwd --plan\n") {
 		t.Errorf("guided setup: exit %d:\n%s%s", code, out, errs)
 	}
 }

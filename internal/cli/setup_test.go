@@ -27,10 +27,7 @@ func teamFiles() map[string]string {
 // inRepo makes env.Dir a folder inside a git repository, so setup asks the scope question.
 func inRepo(t *testing.T, env adapter.Env) adapter.Env {
 	t.Helper()
-	env.Dir = t.TempDir()
-	if err := os.Mkdir(filepath.Join(env.Dir, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	env.Dir = enginetest.Source(t, nil)
 	return env
 }
 

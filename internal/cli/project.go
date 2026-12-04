@@ -37,6 +37,11 @@ func scoped(env adapter.Env, project, create bool) (adapter.Env, error) {
 // --project starts a project there), without it the run stops with exit 2.
 func projectEnv(env adapter.Env, create bool) (adapter.Env, error) {
 	dir, err := filepath.Abs(env.Dir)
+	if err == nil {
+		// The shell may enter the working directory through an alias. Discover
+		// the project along the physical path before checking its managed paths.
+		dir, err = filepath.EvalSymlinks(dir)
+	}
 	if err != nil {
 		return env, exit.Environmentf("cannot find the working directory %q: %v; cd into an existing folder and run livery again", env.Dir, err)
 	}
