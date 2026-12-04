@@ -43,7 +43,9 @@ func countFetches(t *testing.T, log string) int {
 }
 
 func TestSetupAndDoctorFetchOnce(t *testing.T) {
-	src := enginetest.Source(t, teamFiles(), "v0.1.0")
+	files := teamFiles()
+	files["livery.json"] = `{"schema":1,"supported_harnesses":["kiro"]}`
+	src := enginetest.Source(t, files, "v0.1.0")
 	env := enginetest.Env(t)
 	withKiro(t, env)
 	log := gitLog(t)

@@ -267,13 +267,14 @@ func Teams(f *Fetcher, env adapter.Env, cfg config.Config, old lock.Lock) ([]str
 	return teams, err
 }
 
-// SetupTeams checks bundle compatibility before setup discovers harnesses and asks for teams.
-func SetupTeams(f *Fetcher, env adapter.Env, cfg config.Config, old lock.Lock, version string) ([]string, error) {
+// SetupChoices checks bundle compatibility and returns the teams and supported harnesses.
+// A nil harness list means the bundle supports every adapter.
+func SetupChoices(f *Fetcher, env adapter.Env, cfg config.Config, old lock.Lock, version string) (teams, supported []string, err error) {
 	manifest, teams, err := sourceTeams(f, env, cfg, old)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return teams, checkInstallCompatibility(f, manifest, env, cfg.Harnesses, version)
+	return teams, manifest.SupportedHarnesses, checkInstallCompatibility(f, manifest, env, cfg.Harnesses, version)
 }
 
 func sourceTeams(f *Fetcher, env adapter.Env, cfg config.Config, old lock.Lock) (content.Manifest, []string, error) {

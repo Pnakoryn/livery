@@ -136,7 +136,7 @@ func (s *setupRun) chooseScope() error {
 }
 
 // resolveConfig builds the config from the saved one, the flags and (in a terminal) questions,
-// fetches the source for its teams and checks the result.
+// fetches the source for its available choices and checks the result.
 func (s *setupRun) resolveConfig() (config.Config, error) {
 	cfg, err := s.loadConfig()
 	if err != nil {
@@ -154,11 +154,11 @@ func (s *setupRun) resolveConfig() (config.Config, error) {
 		return cfg, err
 	}
 	s.fetcher = &engine.Fetcher{Retry: setup}
-	teams, err := engine.SetupTeams(s.fetcher, s.env, cfg, old, version())
+	teams, supported, err := engine.SetupChoices(s.fetcher, s.env, cfg, old, version())
 	if err != nil {
 		return cfg, err
 	}
-	if err := s.chooseHarnesses(&cfg); err != nil {
+	if err := s.chooseHarnesses(&cfg, supported); err != nil {
 		return cfg, err
 	}
 	if err := s.chooseTeams(&cfg, teams); err != nil {
@@ -228,22 +228,24 @@ func (s *setupRun) chooseSource(cfg *config.Config) error {
 	return nil
 }
 
-// chooseHarnesses fills the harnesses when the config has none: asked in a terminal, else
-// the harnesses whose folder exists.
-func (s *setupRun) chooseHarnesses(cfg *config.Config) error {
+// chooseHarnesses offers supported harnesses and defaults to those whose folders exist.
+func (s *setupRun) chooseHarnesses(cfg *config.Config, supported []string) error {
 	if len(cfg.Harnesses) > 0 {
 		return nil
 	}
-	names := engine.Names()
-	var detected []string
+	var names, detected []string
 	for _, a := range engine.Adapters() {
+		if supported != nil && !slices.Contains(supported, a.Name()) {
+			continue
+		}
+		names = append(names, a.Name())
 		if st, err := os.Stat(a.Root(s.env)); err == nil && st.IsDir() {
 			detected = append(detected, a.Name())
 		}
 	}
 	if !s.interactive {
 		if len(detected) == 0 {
-			return exit.Usagef("setup: no harness folder found; pass --harness with one of: %s", strings.Join(names, ", "))
+			return exit.Usagef("setup: no supported harness folder found; pass --harness with one of: %s", strings.Join(names, ", "))
 		}
 		cfg.Harnesses = detected
 		return nil
