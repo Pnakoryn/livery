@@ -104,6 +104,7 @@ var commandHelp = map[string]cmdHelp{
 	"check": {
 		usage:    "livery check [--ref REF] [DIR]",
 		desc:     "Validate a shared repository folder (default: the working directory) and scan it for secrets.",
+		note:     "The working-tree check includes unpublished and Git-ignored local files.\nUse livery check --ref REF DIR to validate the Git export of an already committed candidate.",
 		examples: []string{"livery check", "livery check --ref HEAD ~/src/agent-setup"},
 	},
 	"doctor": {

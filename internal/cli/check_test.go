@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -237,6 +238,10 @@ func TestCheckBadMCP(t *testing.T) {
 
 func TestCheckUsage(t *testing.T) {
 	t.Parallel()
+	if code, out := runCheck(t, "--help"); code != 0 ||
+		!hasAll(out, "unpublished and Git-ignored local files", "Git export of an already committed candidate") {
+		t.Fatalf("help: exit %d: %s", code, out)
+	}
 	if code, out := runCheck(t, filepath.Join(t.TempDir(), "nope")); code != 2 {
 		t.Fatalf("missing: exit %d: %s", code, out)
 	}
@@ -356,6 +361,77 @@ func TestCheckRefMatchesSetupExport(t *testing.T) {
 	}
 	if code, out := runCheck(t, "--ref", "v0.1.0", repo); code != 0 {
 		t.Fatalf("previous export: exit %d: %s", code, out)
+	}
+}
+
+func TestCheckWorkingTreeFindingsAndCommittedCandidate(t *testing.T) {
+	t.Parallel()
+	repo := enginetest.Source(t, map[string]string{
+		"livery.json": `{"schema":1}`,
+		".gitignore":  "generated/\n",
+	})
+	badItem := "base/mcp/bad.json"
+	ignoredBinaries := []string{"generated/first.bin", "generated/second.bin"}
+	local := map[string]string{badItem: "{nope"}
+	for _, path := range ignoredBinaries {
+		local[path] = "a\x00b"
+	}
+	for path, data := range local {
+		full := filepath.Join(repo, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const hint = "info     working tree:"
+	code, out := runCheck(t, repo)
+	if code != 1 || !hasAll(out, "finding  layer base:", "bad.json", "livery check --ref REF DIR") ||
+		strings.Count(out, hint) != 1 || !strings.Contains(out, "3 finding(s)") {
+		t.Fatalf("working tree: exit %d: %s", code, out)
+	}
+	for _, path := range ignoredBinaries {
+		if !strings.Contains(out, path+": binary file, not scanned") {
+			t.Errorf("missing finding for %s: %s", path, out)
+		}
+	}
+	if code, out := runCheck(t, "--ref", "HEAD", repo); code != 0 || strings.Contains(out, hint) {
+		t.Fatalf("original candidate: exit %d: %s", code, out)
+	}
+
+	enginetest.Commit(t, repo, map[string]string{badItem: local[badItem]}, "")
+	if code, out := runCheck(t, "--ref", "HEAD", repo); code != 1 ||
+		!hasAll(out, "finding  layer base:", "bad.json", "1 finding(s)") || strings.Contains(out, hint) {
+		t.Fatalf("invalid candidate: exit %d: %s", code, out)
+	}
+}
+
+func TestCheckIgnoredHintWithSubmoduleFinding(t *testing.T) {
+	t.Parallel()
+	repo := enginetest.Source(t, map[string]string{
+		"livery.json": `{"schema":1}`,
+		".gitignore":  "generated/\n",
+	})
+	submodule := enginetest.Source(t, map[string]string{"fixture.bin": "a\x00b"})
+	// The submodule finding is scanned first, so Git aborts before checking generated/.
+	cmd := exec.Command("git", "-c", "protocol.file.allow=always", "submodule", "add", "--quiet", "--", submodule, "dependency")
+	cmd.Dir = repo
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("add fixture submodule: %v\n%s", err, out)
+	}
+	generated := filepath.Join(repo, "generated")
+	if err := os.Mkdir(generated, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(generated, "local.bin"), []byte("a\x00b"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out := runCheck(t, repo)
+	if code != 1 || !hasAll(out, "dependency/fixture.bin: binary file", "generated/local.bin: binary file", "2 finding(s)") ||
+		strings.Count(out, "info     working tree:") != 1 {
+		t.Fatalf("working tree with submodule: exit %d: %s", code, out)
 	}
 }
 

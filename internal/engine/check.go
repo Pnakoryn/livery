@@ -21,6 +21,7 @@ import (
 // CheckLine is one result line of Check. Status is "ok", "info" or "finding".
 type CheckLine struct {
 	Status, Check, Detail, Fix string
+	Path                       string // Bundle-relative path when a scan result identifies one.
 }
 
 // Check validates the materialized files of a shared repository in dir: manifest, layers, rendering
@@ -30,14 +31,16 @@ type CheckLine struct {
 func Check(env adapter.Env, dir, version string) []CheckLine {
 	var out []CheckLine
 	add := func(status, check, detail, fix string) {
-		out = append(out, CheckLine{status, check, detail, fix})
+		out = append(out, CheckLine{Status: status, Check: check, Detail: detail, Fix: fix})
 	}
 	fsys := os.DirFS(dir)
 
 	// 1. manifest
 	if _, err := fs.Stat(fsys, "livery.json"); errors.Is(err, fs.ErrNotExist) {
-		return []CheckLine{{"finding", "manifest", dir + " is not a shared repository: livery.json is missing",
-			"pass the folder of a shared repository; to check what is installed on this machine run livery doctor; to start a shared repository run livery import --help"}}
+		return []CheckLine{{
+			Status: "finding", Check: "manifest", Detail: dir + " is not a shared repository: livery.json is missing",
+			Fix: "pass the folder of a shared repository; to check what is installed on this machine run livery doctor; to start a shared repository run livery import --help",
+		}}
 	}
 	manifest, err := content.ReadManifest(fsys)
 	if err == nil {
@@ -223,18 +226,18 @@ func renderCheck(a adapter.Adapter, items []content.Item, env adapter.Env) ([]st
 
 func checkSecrets(dir string) []CheckLine {
 	var out []CheckLine
-	add := func(status, check, detail, fix string) {
-		out = append(out, CheckLine{status, check, detail, fix})
+	add := func(status, check, path, detail, fix string) {
+		out = append(out, CheckLine{Status: status, Check: check, Detail: detail, Fix: fix, Path: path})
 	}
 	allow := secrets.Allow{}
 	if data, err := os.ReadFile(filepath.Join(dir, "secrets-allow")); err == nil {
 		allow, err = secrets.ParseAllow("secrets-allow", data)
 		if err != nil {
 			allow = secrets.Allow{}
-			add("finding", "secrets", exit.OneLine(err, "; "), "")
+			add("finding", "secrets", "secrets-allow", exit.OneLine(err, "; "), "")
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		add("finding", "secrets", "secrets-allow: "+exit.OneLine(err, "; "), "fix the file's permissions")
+		add("finding", "secrets", "secrets-allow", "secrets-allow: "+exit.OneLine(err, "; "), "fix the file's permissions")
 	}
 	files, found := 0, 0
 	// WalkDir does not follow a linked root; the other checks do, so scan the real folder.
@@ -247,7 +250,7 @@ func checkSecrets(dir string) []CheckLine {
 		rel = filepath.ToSlash(rel)
 		if err != nil {
 			found++
-			add("finding", "secrets", rel+": cannot read: "+exit.OneLine(err, "; "), "fix the permissions")
+			add("finding", "secrets", rel, rel+": cannot read: "+exit.OneLine(err, "; "), "fix the permissions")
 			return nil
 		}
 		if d.IsDir() {
@@ -262,7 +265,7 @@ func checkSecrets(dir string) []CheckLine {
 				return nil // install ignores it; a link is never read
 			}
 			found++
-			add("finding", "links", fmt.Sprintf("%q in the shared repository is a link; links are not allowed, replace it with a regular file", rel), "")
+			add("finding", "links", rel, fmt.Sprintf("%q in the shared repository is a link; links are not allowed, replace it with a regular file", rel), "")
 			return nil
 		}
 		if !d.Type().IsRegular() {
@@ -270,7 +273,7 @@ func checkSecrets(dir string) []CheckLine {
 				return nil
 			}
 			found++
-			add("finding", "links", fmt.Sprintf("%q in the shared repository has an unsupported file type; remove it", rel), "")
+			add("finding", "links", rel, fmt.Sprintf("%q in the shared repository has an unsupported file type; remove it", rel), "")
 			return nil
 		}
 		if rel == "secrets-allow" {
@@ -279,7 +282,7 @@ func checkSecrets(dir string) []CheckLine {
 		data, err := os.ReadFile(p)
 		if err != nil {
 			found++
-			add("finding", "secrets", rel+": cannot read: "+exit.OneLine(err, "; "), "fix the permissions")
+			add("finding", "secrets", rel, rel+": cannot read: "+exit.OneLine(err, "; "), "fix the permissions")
 			return nil
 		}
 		files++
@@ -289,23 +292,23 @@ func checkSecrets(dir string) []CheckLine {
 			}
 			found++
 			if f.Rule == secrets.UnscannedBinary {
-				add("finding", "secrets", f.Path+": binary file, not scanned",
+				add("finding", "secrets", rel, f.Path+": binary file, not scanned",
 					fmt.Sprintf("if it belongs in the shared repository, add the line \"%s %s\" to secrets-allow; otherwise remove it", f.Path, f.Fingerprint))
 				continue
 			}
-			add("finding", "secrets", fmt.Sprintf("%s:%d: possible secret (%s, fingerprint %s)", f.Path, f.Line, f.Rule, f.Fingerprint),
+			add("finding", "secrets", rel, fmt.Sprintf("%s:%d: possible secret (%s, fingerprint %s)", f.Path, f.Line, f.Rule, f.Fingerprint),
 				fmt.Sprintf("remove it or use ${NAME}; if it is not a secret, add the line \"%s %s\" to secrets-allow", f.Path, f.Fingerprint))
 		}
 		return nil
 	})
 	if err != nil {
-		add("finding", "secrets", exit.OneLine(err, "; "), "")
+		add("finding", "secrets", "", exit.OneLine(err, "; "), "")
 	}
 	if found == 0 && err == nil && len(out) == 0 {
-		add("ok", "secrets", fmt.Sprintf("%d files scanned", files), "")
+		add("ok", "secrets", "", fmt.Sprintf("%d files scanned", files), "")
 	}
 	for _, u := range allow.Unused() {
-		add("info", "secrets", "secrets-allow: "+u+" is not needed any more", "")
+		add("info", "secrets", "", "secrets-allow: "+u+" is not needed any more", "")
 	}
 	return out
 }

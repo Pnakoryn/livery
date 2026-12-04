@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -97,12 +98,17 @@ func GitEnv(extra ...string) []string {
 
 // runGit runs git with args (in dir when non-empty) and returns stdout and the stderr.
 func runGit(dir string, args ...string) (stdout, stderr string, err error) {
+	return runGitInput(dir, nil, args...)
+}
+
+func runGitInput(dir string, stdin io.Reader, args ...string) (stdout, stderr string, err error) {
 	gp, err := gitPath()
 	if err != nil {
 		return "", "", err
 	}
 	cmd := exec.Command(gp, args...)
 	cmd.Dir = dir
+	cmd.Stdin = stdin
 	cmd.Env = GitEnv("GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1")
 	var out, errb bytes.Buffer
 	cmd.Stdout = &out
