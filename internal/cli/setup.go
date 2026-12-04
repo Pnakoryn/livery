@@ -53,7 +53,7 @@ func setup(args []string, stdin io.Reader, stdout io.Writer, env adapter.Env, in
 	}
 	cfg, err := s.resolveConfig()
 	if err != nil {
-		return compatibilityPreview(err, cfg, s.adopt, s.strict)
+		return compatibilityPreview(err, cfg, s.adopt, s.strict, s.env)
 	}
 	if s.plan {
 		return s.showPlan(cfg)
@@ -64,6 +64,7 @@ func setup(args []string, stdin io.Reader, stdout io.Writer, env adapter.Env, in
 // setupRun is one run of setup: its flags, where it works and what it learned on the way.
 type setupRun struct {
 	src, channel, expectCommit   string
+	projectRoot                  string
 	teams, harnesses             listFlag
 	plan, project, adopt, strict bool
 
@@ -98,10 +99,20 @@ func parseSetup(args []string, stdin io.Reader, stdout io.Writer, env adapter.En
 	fs.BoolVar(&s.strict, "strict", false, strictHelp)
 	fs.BoolVar(&s.adopt, "adopt", false, adoptionHelp)
 	project := projectFlag(fs, "set up the project around the working directory")
+	fs.Func("project-root", "`destination` first project install with --project: git (Git worktree root) or cwd (working directory)", func(value string) error {
+		if value != "git" && value != "cwd" {
+			return fmt.Errorf("pass --project-root=git or --project-root=cwd with --project")
+		}
+		s.projectRoot = value
+		return nil
+	})
 	if err := parseFlags("setup", fs, args); err != nil {
 		return nil, err
 	}
 	s.project = *project
+	if s.projectRoot != "" && !s.project {
+		return nil, exit.Usagef("setup: --project-root requires --project; run livery setup --project --project-root=%s", s.projectRoot)
+	}
 	if err := checkSetupFlags(s.channel, &s.teams, &s.harnesses); err != nil {
 		return nil, err
 	}
@@ -112,17 +123,25 @@ func parseSetup(args []string, stdin io.Reader, stdout io.Writer, env adapter.En
 // config and a choice is left open, then moves s.env into the scope.
 func (s *setupRun) chooseScope() error {
 	if s.interactive && !s.project && (s.src == "" || !s.harnesses.set || !s.teams.set) {
-		if _, err := os.Stat(paths.ConfigFile(s.env)); os.IsNotExist(err) && inGitRepo(s.env.Dir) {
-			s.asked = true
-			s.project, err = askScope(s.in, s.stdout, s.env)
-			if err != nil {
-				return err
+		if _, err := os.Stat(paths.ConfigFile(s.env)); os.IsNotExist(err) {
+			dir, err := filepath.Abs(s.env.Dir)
+			if err == nil && source.WorktreeRoot(dir) != "" {
+				s.asked = true
+				s.project, err = askScope(s.in, s.stdout)
+				if err != nil {
+					return err
+				}
 			}
 		}
 	}
 	env, err := scoped(s.env, s.project, true)
 	if err != nil {
 		return err
+	}
+	if s.project {
+		if err := s.chooseProjectRoot(&env); err != nil {
+			return err
+		}
 	}
 	s.env = env
 	projectNote(s.stdout, env, "setup")
@@ -135,6 +154,42 @@ func (s *setupRun) chooseScope() error {
 	return nil
 }
 
+// chooseProjectRoot selects the destination of a first install after projectEnv has checked
+// the working directory and its ancestors for a saved project and linked Livery state.
+func (s *setupRun) chooseProjectRoot(env *adapter.Env) error {
+	if s.projectRoot == "cwd" {
+		return nil
+	}
+	if _, found := paths.FindProject(env.Project); found {
+		return nil
+	}
+	root := source.WorktreeRoot(env.Project)
+	if s.projectRoot == "git" {
+		if root == "" {
+			return exit.Usagef("setup: --project-root=git found no Git worktree for %s; pass --project-root=cwd or cd into a Git worktree and run livery setup --project", env.Project)
+		}
+		env.Project = root
+		return nil
+	}
+	if root == "" || root == env.Project {
+		return nil
+	}
+	if !s.interactive {
+		_, _ = fmt.Fprintf(s.stdout, "note    first project setup targets the working directory (%s). Git worktree root: %s. Pass --project-root=git to target the Git root or --project-root=cwd to explicitly target the working directory.\n", env.Project, root)
+		return nil
+	}
+	s.asked = true
+	_, _ = fmt.Fprintf(s.stdout, "Project destination:\n  1. Git worktree root (%s)\n  2. Working directory (%s)\n", root, env.Project)
+	choice, err := ask("setup", s.in, s.stdout, "Destination (1 or 2) [1]: ", "pass --project-root=git or --project-root=cwd", func(a string) (string, bool) {
+		return a, a == "" || a == "1" || a == "2"
+	})
+	if err == nil && choice != "2" {
+		env.Project = root
+		s.projectRoot = "git"
+	}
+	return err
+}
+
 // resolveConfig builds the config from the saved one, the flags and (in a terminal) questions,
 // fetches the source for its available choices and checks the result.
 func (s *setupRun) resolveConfig() (config.Config, error) {
@@ -145,7 +200,10 @@ func (s *setupRun) resolveConfig() (config.Config, error) {
 	if err := s.chooseSource(&cfg); err != nil {
 		return cfg, err
 	}
-	setup := "livery setup" + projectArg(s.env)
+	setup := s.retryCommand()
+	if source.HasCredentials(cfg.Source) {
+		return cfg, source.CredentialsError(s.path+": key \"source\": ", setup)
+	}
 	if err := cfg.ValidateReleasePin(s.path, setup); err != nil {
 		return cfg, err
 	}
@@ -171,6 +229,18 @@ func (s *setupRun) resolveConfig() (config.Config, error) {
 		return cfg, exit.Usagef("setup: %s", m)
 	}
 	return cfg, nil
+}
+
+// retryCommand pins the first-install destination even if the retry runs in a terminal.
+func (s *setupRun) retryCommand() string {
+	command := "livery setup" + projectArg(s.env)
+	if s.project && !s.found {
+		if s.projectRoot == "git" {
+			return command + " --project-root=git"
+		}
+		return command + " --project-root=cwd"
+	}
+	return command
 }
 
 // loadConfig reads the saved config of the scope and puts the flags given on top.
@@ -322,7 +392,7 @@ func (s *setupRun) apply(cfg config.Config) error {
 
 // confirm points to the full diff and asks "Apply?"; it returns true for yes.
 func (s *setupRun) confirm(cfg config.Config) (bool, error) {
-	_, _ = fmt.Fprintf(s.stdout, "full diff: %s\n", planCommand("setup", cfg, s.env.Project != "", s.adopt, s.strict))
+	_, _ = fmt.Fprintf(s.stdout, "full diff: %s%s\n", projectCommandPrefix(s.env), planCommand("setup", cfg, s.env.Project != "", s.adopt, s.strict))
 	v, err := ask("setup", s.in, s.stdout, "Apply? [Y/n] ", "pass --plan", func(a string) (string, bool) {
 		switch a {
 		case "", "y", "Y":
@@ -354,34 +424,12 @@ func (s *setupRun) saveConfig(cfg config.Config) error {
 
 // askScope asks whether to set up this machine or the project around the working directory and
 // returns true for the project.
-func askScope(in *bufio.Reader, stdout io.Writer, env adapter.Env) (bool, error) {
-	dir, err := filepath.Abs(env.Dir)
-	if err != nil {
-		dir = env.Dir
-	}
-	_, _ = fmt.Fprintf(stdout, "Set up: 1. this machine (your user account)  2. this project (%s; the files are committed for everyone)\n", dir)
+func askScope(in *bufio.Reader, stdout io.Writer) (bool, error) {
+	_, _ = fmt.Fprintln(stdout, "Set up: 1. this machine (your user account)  2. this project (commit the files for everyone)")
 	v, err := ask("setup", in, stdout, "Scope (1 or 2) [1]: ", "answer 1 for this machine or 2 for the project", func(s string) (string, bool) {
 		return s, s == "" || s == "1" || s == "2"
 	})
 	return v == "2", err
-}
-
-// inGitRepo reports whether dir or a folder above it has a .git file or folder.
-func inGitRepo(dir string) bool {
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return false
-	}
-	for {
-		if _, err := os.Lstat(filepath.Join(abs, ".git")); err == nil {
-			return true
-		}
-		parent := filepath.Dir(abs)
-		if parent == abs {
-			return false
-		}
-		abs = parent
-	}
 }
 
 // orList joins names as "a, b or c".

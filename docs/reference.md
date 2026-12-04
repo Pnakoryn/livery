@@ -66,7 +66,8 @@ unverified. Use `livery update --project` to record the modes, then commit the u
 
 Most commands take `--plan` (show the change, write nothing) and `--project` (work on the project
 around the working directory, not the machine). Other flags: `setup` takes `--source`,
-`--channel`, `--expect-commit`, `--harness`, `--team`; `list` takes `--source`, `--channel`,
+`--channel`, `--expect-commit`, `--harness`, `--team`, and `--project-root=git|cwd` for the
+first install with `--project`; `list` takes `--source`, `--channel`,
 `--installed`; `setup` and `update` take `--adopt` and `--strict`; `import`
 takes `--from`, `--into`, `--team`, `--only`. See [developers.md](developers.md) for developers'
 use and [maintainers.md](maintainers.md) for `check`.

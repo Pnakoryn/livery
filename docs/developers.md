@@ -299,8 +299,17 @@ lock, and the same item in both is installed twice.
 
 `--project` works on `setup`, `update`, `uninstall`, `doctor`, `list` and `import`; without it
 every command works on the machine. The project root is the nearest folder, from the working
-directory upward, that holds `.livery/config.json`; `setup --project` without one uses the working
-directory. A project install never writes outside the project root, also not through a link. The
+directory upward, that holds `.livery/config.json`. On the first `setup --project`, the working
+directory is the destination unless you choose the Git worktree root. In a terminal below the
+Git root, setup offers both paths and defaults to the Git root. Without a terminal, setup keeps
+the working directory and prints both paths when they differ.
+
+Use `--project-root=git` to choose the Git worktree root or `--project-root=cwd` to choose the
+working directory explicitly. Both flags apply to first installs and leave saved project
+discovery in place. Pass the same choice to your `--plan` and apply runs. Both print the
+absolute destination on the `project:` line.
+
+A project install never writes outside the project root, also not through a link. The
 source cache stays in `~/.cache/livery/`. The paths per harness are in
 [reference.md](reference.md#paths-per-harness).
 
@@ -338,6 +347,13 @@ ok       update: up to date
   verifies the lock and owned files and entries from the checkout. Use `livery doctor --project`
   to check the shared source and available releases.
 - In a project that has no harness folder yet, name the harness with `--harness`.
+- To recover from an accidental nested install, go to the printed project directory and run
+  `livery uninstall --project --plan`. Verify the `project:` path and review the removals, then
+  run `livery uninstall --project` there. Uninstall uses the lock to remove unchanged managed
+  files and entries and preserves local files and edits. It leaves `.livery/config.json`.
+  Save that config outside the nested project if you want to reuse its settings, then remove
+  the config from the nested project so commands there discover the new install. Run setup
+  from the Git root with the intended source, harnesses and teams.
 - A local path as `--source` is stored as an absolute path and only works on machines where that
   path exists; use a git URL for a project your team clones.
 - To migrate an existing project, run `livery setup --project --source <address> --adopt --plan`

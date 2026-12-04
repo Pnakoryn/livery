@@ -272,7 +272,7 @@ Keep such an item in `base/`.
 
 ## A project
 
-One person runs this in the repository and commits `.livery/` and the files livery wrote;
+One person runs this from the repository root and commits `.livery/` and the files livery wrote;
 everyone else just pulls (a project install has no personal layer):
 
 ```sh
@@ -293,6 +293,9 @@ saved   .livery/config.json
 commit .livery/ and the files above so your team gets the same setup
 done    4 change(s) applied
 ```
+
+From a subdirectory, use `--project-root=git` on first setup to install at the repository root.
+Check the `project:` line for the destination.
 
 To update, one person runs `livery update --project`, reviews the diff and commits. CI checks
 drift with `livery doctor --project --offline` (see CI).

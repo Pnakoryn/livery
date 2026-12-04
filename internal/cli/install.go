@@ -47,6 +47,9 @@ func planCommand(command string, cfg config.Config, project, adopt, strict bool)
 	if strict {
 		parts = append(parts, "--strict")
 	}
+	if project {
+		parts = append(parts, "--project-root=cwd")
+	}
 	return strings.Join(append(parts, "--plan"), " ")
 }
 
@@ -56,6 +59,15 @@ func argQuote(s string) string {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// projectCommandPrefix keeps a follow-up command in the selected project.
+func projectCommandPrefix(env adapter.Env) string {
+	dir, _ := filepath.Abs(env.Dir)
+	if env.Project == "" || env.Project == dir {
+		return ""
+	}
+	return "cd " + argQuote(env.Project) + " && "
 }
 
 // change is a change prepareChange computed and reported; applyChange applies it.
@@ -86,7 +98,7 @@ func prepareChange(f *engine.Fetcher, command string, cfg config.Config, plan, a
 		retry := "livery update" + projectArg(env) + " --strict"
 		switch {
 		case command == "setup":
-			retry = strings.TrimSuffix(planCommand(command, cfg, env.Project != "", adopt, true), " --plan")
+			retry = projectCommandPrefix(env) + strings.TrimSuffix(planCommand(command, cfg, env.Project != "", adopt, true), " --plan")
 		case adopt:
 			retry += " --adopt"
 		}
@@ -96,7 +108,7 @@ func prepareChange(f *engine.Fetcher, command string, cfg config.Config, plan, a
 	}
 	if err != nil {
 		c.release()
-		return nil, compatibilityPreview(err, cfg, adopt, strict)
+		return nil, compatibilityPreview(err, cfg, adopt, strict, env)
 	}
 	if err := c.report(command, plan, strict, stdout); err != nil {
 		c.release()
@@ -105,13 +117,13 @@ func prepareChange(f *engine.Fetcher, command string, cfg config.Config, plan, a
 	return c, nil
 }
 
-func compatibilityPreview(err error, cfg config.Config, adopt, strict bool) error {
+func compatibilityPreview(err error, cfg config.Config, adopt, strict bool, env adapter.Env) error {
 	var selection *engine.CompatibilitySelection
 	if !errors.As(err, &selection) {
 		return err
 	}
 	cfg.Harnesses = selection.Harnesses
-	preview := strings.TrimSuffix(planCommand("setup", cfg, selection.Project, adopt, strict), " --plan")
+	preview := projectCommandPrefix(env) + strings.TrimSuffix(planCommand("setup", cfg, selection.Project, adopt, strict), " --plan")
 	if cfg.Channel == "stable" {
 		// The destination scope may have saved a different channel.
 		preview += " --channel stable"

@@ -17,9 +17,25 @@ func TestSetupProjectFetchErrorHint(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
 	code, out, errs := runSetup(t, env, "", false, "--project", "--source", missing, "--harness", "kiro")
 	if code != 3 || !strings.Contains(errs, "no such folder") ||
-		!strings.HasSuffix(strings.TrimSpace(errs), "then run livery setup --project") ||
+		!strings.HasSuffix(strings.TrimSpace(errs), "then run livery setup --project --project-root=cwd") ||
 		strings.Contains(errs, "livery update") {
 		t.Errorf("exit %d:\n%s%s", code, out, errs)
+	}
+}
+
+func TestSetupGitRootFetchErrorHint(t *testing.T) {
+	t.Parallel()
+	env := inRepo(t, enginetest.Env(t))
+	root := env.Dir
+	env.Dir = filepath.Join(root, "sub")
+	if err := os.Mkdir(env.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(t.TempDir(), "missing")
+	code, out, errs := runSetup(t, env, "", false, "--project", "--project-root=git", "--source", missing)
+	want := "then run livery setup --project --project-root=git"
+	if code != 3 || !strings.Contains(errs, "no such folder") || !strings.HasSuffix(strings.TrimSpace(errs), want) {
+		t.Fatalf("exit %d:\n%s%s", code, out, errs)
 	}
 }
 
