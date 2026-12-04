@@ -184,8 +184,9 @@ release. If something looks wrong, answer here.
 In a terminal `livery setup` asks for the scope, the harnesses and the teams, shows the plan (the
 hint `full diff: livery setup --source ... --harness ... --team ... --plan` prints the command for
 the full diff) and asks `Apply? [Y/n]`. Without a terminal it never asks: on the first setup `--source` is required (exit 2 without
-it; a later setup keeps the saved choices), without `--harness` it installs for every harness folder it finds, and without `--team` no
-team. For scripts give every choice, with `--team ""` for no team:
+it; a later setup keeps the saved choices). Without `--harness` it installs for every detected
+harness the bundle supports, or exits 2 with the supported choices if there are no matches.
+Without `--team` it installs no team. For scripts give every choice, with `--team ""` for no team:
 
 ```sh
 livery setup --source <address> --harness claude --team web

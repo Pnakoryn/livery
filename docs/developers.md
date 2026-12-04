@@ -48,7 +48,14 @@ Flags: `--source <address>`, `--harness <name>` (kiro, claude or opencode; repea
 `--team <name>` (repeat for several), `--channel <channel>`, `--expect-commit <commit>`,
 `--project`, `--plan`. Only `--source`
 together with `--harness` and `--team` (or an existing config that holds them) asks nothing. With
-no terminal, `setup` never asks. On the first setup `--source` is required (exit 2 without it); without `--harness` it installs for every harness folder it finds (exit 2 when there is none); without `--team` it installs no team. Give explicit choices, with `--team ""` for no team. A later `setup` keeps the saved source, harnesses and teams unless the flag is given, so `livery setup --channel next` needs no `--source`. `--plan` shows
+no terminal, `setup` never asks. On the first setup `--source` is required (exit 2 without it).
+Without `--harness`, setup selects every detected harness supported by the bundle's manifest.
+If none are detected, unattended setup exits 2 and lists the supported `--harness` choices.
+In a terminal, setup lists the supported harnesses and marks those it detected as defaults.
+Without `--team`, unattended setup installs no team. Give explicit choices, with `--team ""`
+for no team. A later `setup` keeps the saved source, harnesses and teams unless the flag is given,
+so `livery setup --channel next` needs no `--source`. An explicit or saved harness that the bundle
+excludes causes an error. `--plan` shows
 what would change and writes nothing, except a copy of the shared repository in the cache; a diff
 follows the list for files and entries that are written or changed, a removal shows only its list
 line. `livery setup --help` has the rest.

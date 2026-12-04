@@ -168,6 +168,49 @@ func TestSetupProjectHarnessDetection(t *testing.T) {
 	}
 }
 
+func TestSetupProjectDetectsOnlySupportedHarnesses(t *testing.T) {
+	t.Parallel()
+	bundle := files("skill v1\n")
+	bundle["livery.json"] = `{"schema":1,"supported_harnesses":["kiro"]}`
+	src := enginetest.Source(t, bundle, "v0.1.0")
+	env, proj := projEnv(t)
+	for _, name := range []string{".kiro", ".claude"} {
+		if err := os.Mkdir(filepath.Join(proj, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	before := tree(t, proj)
+	claude := filepath.Join(proj, ".claude")
+	claudeBefore := tree(t, claude)
+	skill := filepath.Join(".kiro", "skills", "review", "SKILL.md")
+	code, out, errs := runSetup(t, env, "", false, "--project", "--source", src, "--plan")
+	if code != 0 || !strings.Contains(out, skill) || strings.Contains(out, ".claude/") {
+		t.Fatalf("unexpected project preview (exit %d): %s%s", code, out, errs)
+	}
+	if !equal(tree(t, proj), before) {
+		t.Fatal("preview changed the project")
+	}
+
+	code, out, errs = runSetup(t, env, "", false, "--project", "--source", src)
+	if code != 0 {
+		t.Fatalf("setup --project: exit %d: %s%s", code, out, errs)
+	}
+	cfg, found, err := config.Load(filepath.Join(proj, ".livery", "config.json"), "livery setup --project")
+	if err != nil || !found || len(cfg.Harnesses) != 1 || cfg.Harnesses[0] != "kiro" {
+		t.Fatalf("project config: found=%v harnesses=%v err=%v", found, cfg.Harnesses, err)
+	}
+	if _, err := os.Stat(filepath.Join(proj, skill)); err != nil {
+		t.Fatal(err)
+	}
+	if !equal(tree(t, claude), claudeBefore) {
+		t.Fatal("setup changed the excluded harness folder")
+	}
+	if _, err := os.Lstat(filepath.Join(proj, ".mcp.json")); !os.IsNotExist(err) {
+		t.Fatalf("expected no Claude MCP file, got %v", err)
+	}
+}
+
 func TestUpdateProject(t *testing.T) {
 	t.Parallel()
 	src := enginetest.Source(t, files("skill v1\n"), "v0.1.0")
