@@ -362,6 +362,30 @@ func prepare(f *Fetcher, env adapter.Env, version string, cfg config.Config, ado
 	return p, err
 }
 
+// personalNotApplied is the note of a project install whose items the machine's personal layer
+// has its own version of: a project has no personal layer, so that version is not used here,
+// unlike on the machine. It is empty when there is no such item, and when the personal layer is
+// missing or cannot be loaded (that is a problem of the machine install, not of this one).
+func personalNotApplied(env adapter.Env, items []content.Item, harnesses []string) string {
+	dir := filepath.Join(paths.ConfigDir(env), "personal")
+	personal, err := loadDir(dir, "personal", "livery update")
+	if err != nil || len(personal) == 0 {
+		return ""
+	}
+	var installed []content.Item
+	for _, it := range items {
+		if it.Kind != content.Native || slices.Contains(harnesses, it.Harness) {
+			installed = append(installed, it)
+		}
+	}
+	names := content.Shadowed(installed, personal)
+	if len(names) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("your personal layer %s is not applied in a project, so the shared version of %s is installed here; to change it in this project, change it in the shared repository",
+		lock.Tilde(env.Home, dir), strings.Join(names, ", "))
+}
+
 // render combines base, teams and the personal layer as it is on disk into p.Items and renders
 // them for every adapter in harnesses; the other adapters get an empty plan.
 func render(env adapter.Env, p *Prepared, base []content.Item, teams [][]content.Item, harnesses []string) ([]adapter.Plan, error) {
@@ -407,6 +431,11 @@ func render(env adapter.Env, p *Prepared, base []content.Item, teams [][]content
 		plan.JSONCPaths = adapter.JSONCPathsOf(a, env)
 		plans = append(plans, plan)
 		p.Notes = append(p.Notes, plan.Notes...)
+	}
+	if env.Project != "" {
+		if n := personalNotApplied(env, items, harnesses); n != "" {
+			p.Notes = append(p.Notes, n)
+		}
 	}
 	return plans, nil
 }

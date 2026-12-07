@@ -256,7 +256,12 @@ Mention the ticket number.
 
 When the edited file already comes from your personal layer, change it there instead. In a
 project (`--project`) there is no personal layer: delete the file and run
-`livery update --project`, or change it in the shared repository.
+`livery update --project`, or change it in the shared repository. When your personal layer has its
+own version of an item a project install writes, the run says so once, naming the items:
+
+```text
+note    your personal layer ~/.config/livery/personal is not applied in a project, so the shared version of instruction "go" is installed here; to change it in this project, change it in the shared repository
+```
 
 ### Symbolic links
 
