@@ -307,16 +307,24 @@ func URLPassword(server json.RawMessage) bool {
 	var obj struct {
 		URL string `json:"url"`
 	}
-	if json.Unmarshal(server, &obj) != nil || obj.URL == "" {
+	if json.Unmarshal(server, &obj) != nil {
 		return false
 	}
-	u, err := url.Parse(obj.URL)
-	if err == nil {
-		pw, ok := u.User.Password()
-		return ok && !exactRefRe.MatchString(pw)
+	pw, ok := urlPassword(obj.URL)
+	return ok && !exactRefRe.MatchString(pw)
+}
+
+// urlPassword returns the password of a scheme://user:pass@host address, and whether it has
+// one (an empty password after the colon counts).
+func urlPassword(addr string) (string, bool) {
+	if addr == "" {
+		return "", false
+	}
+	if u, err := url.Parse(addr); err == nil {
+		return u.User.Password()
 	}
 	// Not parseable: look for user:pass@ in the authority by hand.
-	rest := obj.URL
+	rest := addr
 	if i := strings.Index(rest, "://"); i >= 0 {
 		rest = rest[i+3:]
 	}
@@ -325,8 +333,8 @@ func URLPassword(server json.RawMessage) bool {
 	}
 	at := strings.LastIndex(rest, "@")
 	if at < 0 {
-		return false
+		return "", false
 	}
 	_, pw, ok := strings.Cut(rest[:at], ":")
-	return ok && !exactRefRe.MatchString(pw)
+	return pw, ok
 }
