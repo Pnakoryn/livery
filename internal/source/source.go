@@ -102,6 +102,11 @@ func runGit(dir string, args ...string) (stdout, stderr string, err error) {
 }
 
 func runGitInput(dir string, stdin io.Reader, args ...string) (stdout, stderr string, err error) {
+	return runGitEnv(dir, stdin, nil, args...)
+}
+
+// runGitEnv is runGitInput with extra environment variables.
+func runGitEnv(dir string, stdin io.Reader, extra []string, args ...string) (stdout, stderr string, err error) {
 	gp, err := gitPath()
 	if err != nil {
 		return "", "", err
@@ -109,7 +114,7 @@ func runGitInput(dir string, stdin io.Reader, args ...string) (stdout, stderr st
 	cmd := exec.Command(gp, args...)
 	cmd.Dir = dir
 	cmd.Stdin = stdin
-	cmd.Env = GitEnv("GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1")
+	cmd.Env = GitEnv(append([]string{"GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1"}, extra...)...)
 	var out, errb bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errb
@@ -117,16 +122,33 @@ func runGitInput(dir string, stdin io.Reader, args ...string) (stdout, stderr st
 	return out.String(), errb.String(), err
 }
 
+// ErrNotCheckout is HeadCommit's error for a folder that is not inside a git checkout, or whose
+// checkout has no commit yet.
+var ErrNotCheckout = errors.New("not in a git checkout")
+
 // HeadCommit returns the full commit ID that the git checkout holding dir is at and the
-// checkout's top-level folder, or false when dir is not inside a git checkout (or it has no
-// commit). It only reads; there is no fetch.
-func HeadCommit(dir string) (commit, toplevel string, ok bool) {
-	out, _, err := runGit(dir, "rev-parse", "--show-toplevel", "--verify", "--quiet", "HEAD^{commit}")
+// checkout's top-level folder. It returns ErrNotCheckout when dir is not inside a checkout (or
+// it has no commit), and an error with git's own message when git refuses the checkout for
+// another reason (a repository owned by another user, a broken .git/config). It only reads;
+// there is no fetch.
+func HeadCommit(dir string) (commit, toplevel string, err error) {
+	// LC_ALL=C: the reason is told apart by git's message, so it must not be translated.
+	out, stderr, err := runGitEnv(dir, nil, []string{"LC_ALL=C"}, "rev-parse", "--show-toplevel", "--verify", "--quiet", "HEAD^{commit}")
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if err != nil || len(lines) != 2 || lines[0] == "" || lines[1] == "" {
-		return "", "", false
+	if err == nil && len(lines) == 2 && lines[0] != "" && lines[1] != "" {
+		return lines[1], lines[0], nil
 	}
-	return lines[1], lines[0], true
+	var msg string
+	for l := range strings.SplitSeq(stderr, "\n") {
+		if m, ok := strings.CutPrefix(strings.TrimSpace(l), "fatal: "); ok {
+			msg = m
+			break
+		}
+	}
+	if msg == "" || strings.Contains(msg, "not a git repository") {
+		return "", "", ErrNotCheckout
+	}
+	return "", "", errors.New(msg)
 }
 
 // WorktreeRoot finds the Git working tree containing dir, including linked worktrees.
