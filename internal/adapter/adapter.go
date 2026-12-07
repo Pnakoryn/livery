@@ -151,3 +151,11 @@ type Diagnostic struct{ Level, Name, Message, Fix string }
 type Inspector interface {
 	Inspect(env Env, owned []Owned) []Diagnostic
 }
+
+// ServerEmbedder is implemented by adapters whose native files can declare MCP servers inline
+// (a Kiro agent file). It only reads.
+type ServerEmbedder interface {
+	// InlineServers returns the MCP servers the native item declares, by name, as JSON objects;
+	// nil when it declares none or is not a file that can.
+	InlineServers(it content.Item) map[string]json.RawMessage
+}

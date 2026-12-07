@@ -170,13 +170,22 @@ command brought into the cache. Without that release in the cache (cache deleted
 `livery update` first. It writes nothing, takes no `--source` or `--channel`, and exits 0 also for
 `edited` items; `livery doctor` is the command that exits 1.
 
+An item of kind `prerequisite` is content your team needs that livery does not install: you get
+it yourself, from where the item says. `livery doctor` reports one that is missing, or not at
+the commit the release expects, as a finding with the command to fix it (see
+[maintainers](maintainers.md#prerequisites)).
+
 ## Your own changes
 
 - Files beside livery's are never touched. livery only replaces or removes files it recorded in
   its lock; everything else in `~/.kiro`, `~/.claude` and `~/.config/opencode` is yours.
 - When a file livery wants to write already exists and livery did not put it there, livery leaves
   it and reports `kept, yours: <path> (the team's version is not installed; ...)`; the run still
-  exits 0. `livery doctor` shows these. Rename or remove your file, then run `livery update`.
+  exits 0. The run ends with `kept    N of your path(s) in the way, ...` so these are not lost in
+  a long run. `livery doctor` shows them too. Rename or remove your file, then run `livery update`.
+  A kept file can hold more than it seems: a Kiro agent file kept this way also means its MCP
+  servers are not installed. For a scripted or unattended install use `--strict`: it exits 1
+  and applies nothing while anything is kept, where a plain `setup` reports success.
 - Put your own skills, instructions and MCP servers in the personal layer,
   `~/.config/livery/personal/`. It has the same shape as `base/` in the shared repository (see
   [maintainers](maintainers.md#layout-of-the-shared-repository)) and is applied after the base and
@@ -252,7 +261,12 @@ Mention the ticket number.
 
 When the edited file already comes from your personal layer, change it there instead. In a
 project (`--project`) there is no personal layer: delete the file and run
-`livery update --project`, or change it in the shared repository.
+`livery update --project`, or change it in the shared repository. When your personal layer has its
+own version of an item a project install writes, the run says so once, naming the items:
+
+```text
+note    your personal layer ~/.config/livery/personal is not applied in a project, so the shared version of instruction "go" is installed here; to change it in this project, change it in the shared repository
+```
 
 ### Symbolic links
 
@@ -281,6 +295,10 @@ note    mcp github: GITHUB_TOKEN is not set in this shell; set it before you sta
 - `update` prints it only when the run sets that server's entry.
 - `doctor` prints the same as an `info` line, `info     mcp github: ... -> set it before ...`.
 - `${VAR:-default}` is not listed.
+- A server declared inside an installed Kiro agent file (the `mcpServers` block of
+  `kiro/agents/<name>.json`) gets the same lines, naming the server and the file:
+  `note    mcp db in kiro/agents/t1.json: ...`. `update` prints it only when the run writes that
+  file. A Markdown agent is not read.
 
 Set the variable where your coding agent starts, for example `export GITHUB_TOKEN=...` in your
 shell's startup file. The note is no finding: the exit code stays 0.

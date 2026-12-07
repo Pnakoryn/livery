@@ -86,8 +86,8 @@ func LayerFiles(items []Item) ([]File, error) {
 				return nil, exit.Usagef("%s: a native item needs a harness and a name", describe(it))
 			}
 			switch {
-			case it.Harness == "skills" || it.Harness == "instructions" || it.Harness == "mcp" || strings.Contains(it.Harness, "/") || !localPath(it.Harness):
-				return nil, exit.Usagef("%s: %q is not a harness directory name (one path element, not skills, instructions or mcp)", describe(it), it.Harness)
+			case it.Harness == "skills" || it.Harness == "instructions" || it.Harness == "mcp" || it.Harness == PrerequisitesDir || strings.Contains(it.Harness, "/") || !localPath(it.Harness):
+				return nil, exit.Usagef("%s: %q is not a harness directory name (one path element, not skills, instructions, mcp or prerequisites)", describe(it), it.Harness)
 			case !localPath(it.Name):
 				return nil, exit.Usagef("%s: the name must be a relative path without . or .. elements; rename the file", describe(it))
 			case len(it.Files) != 1:
@@ -223,21 +223,6 @@ var (
 	refNameBadRe = regexp.MustCompile(`[^A-Z0-9]`)
 )
 
-// secretHeader reports whether a header name, compared without case, usually carries a secret.
-func secretHeader(name string) bool {
-	n := strings.ToLower(name)
-	switch n {
-	case "authorization", "proxy-authorization", "cookie":
-		return true
-	}
-	for _, w := range []string{"key", "token", "secret", "password"} {
-		if strings.Contains(n, w) {
-			return true
-		}
-	}
-	return false
-}
-
 // HeaderRefName is the variable name HeaderRefs uses for header of the server named server:
 // <SERVER>_<HEADER> in upper case, every character outside A-Z0-9 turned into _.
 func HeaderRefName(server, header string) string {
@@ -248,9 +233,8 @@ func HeaderRefName(server, header string) string {
 	return n
 }
 
-// HeaderRefs replaces the value of every header of the server that usually carries a secret
-// (Authorization, Proxy-Authorization, Cookie, or a name containing key, token, secret or
-// password, without case) by ${<SERVER>_<HEADER>}, unless the value already contains a ${NAME}
+// HeaderRefs replaces the value of every header of the server whose name SecretName matches
+// by ${<SERVER>_<HEADER>}, unless the value already contains a ${NAME}
 // reference. A value starting with "Bearer " or "Basic " keeps that word. Other headers are
 // unchanged. It returns the sorted names it used; the rest of the server is unchanged.
 func HeaderRefs(server json.RawMessage, name string) (out json.RawMessage, names []string, err error) {
@@ -274,7 +258,7 @@ func HeaderRefs(server json.RawMessage, name string) (out json.RawMessage, names
 	changed := false
 	owner := map[string]string{}
 	for i, k := range hkeys {
-		if !secretHeader(k) {
+		if !SecretName(k) {
 			continue
 		}
 		var s string
@@ -323,16 +307,24 @@ func URLPassword(server json.RawMessage) bool {
 	var obj struct {
 		URL string `json:"url"`
 	}
-	if json.Unmarshal(server, &obj) != nil || obj.URL == "" {
+	if json.Unmarshal(server, &obj) != nil {
 		return false
 	}
-	u, err := url.Parse(obj.URL)
-	if err == nil {
-		pw, ok := u.User.Password()
-		return ok && !exactRefRe.MatchString(pw)
+	pw, ok := urlPassword(obj.URL)
+	return ok && !exactRefRe.MatchString(pw)
+}
+
+// urlPassword returns the password of a scheme://user:pass@host address, and whether it has
+// one (an empty password after the colon counts).
+func urlPassword(addr string) (string, bool) {
+	if addr == "" {
+		return "", false
+	}
+	if u, err := url.Parse(addr); err == nil {
+		return u.User.Password()
 	}
 	// Not parseable: look for user:pass@ in the authority by hand.
-	rest := obj.URL
+	rest := addr
 	if i := strings.Index(rest, "://"); i >= 0 {
 		rest = rest[i+3:]
 	}
@@ -341,8 +333,8 @@ func URLPassword(server json.RawMessage) bool {
 	}
 	at := strings.LastIndex(rest, "@")
 	if at < 0 {
-		return false
+		return "", false
 	}
 	_, pw, ok := strings.Cut(rest[:at], ":")
-	return ok && !exactRefRe.MatchString(pw)
+	return pw, ok
 }

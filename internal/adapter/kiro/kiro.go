@@ -2,6 +2,7 @@
 package kiro
 
 import (
+	"encoding/json"
 	"path"
 	"path/filepath"
 	"sort"
@@ -10,6 +11,7 @@ import (
 	"github.com/Pnakoryn/livery/internal/adapter"
 	"github.com/Pnakoryn/livery/internal/content"
 	"github.com/Pnakoryn/livery/internal/exit"
+	"github.com/Pnakoryn/livery/internal/jsonc"
 )
 
 var nativeDirs = []string{"steering", "agents", "hooks", "workflows"}
@@ -100,6 +102,26 @@ func (k kiro) Render(items []content.Item, env adapter.Env) (adapter.Plan, error
 	sort.SliceStable(plan.Files, func(i, j int) bool { return plan.Files[i].Path < plan.Files[j].Path })
 	sort.SliceStable(plan.Entries, func(i, j int) bool { return plan.Entries[i].Name < plan.Entries[j].Name })
 	return plan, nil
+}
+
+// InlineServers returns the mcpServers block of a JSON agent file (agents/<name>.json). A
+// Markdown agent declares its servers in YAML front matter, which livery does not read.
+func (kiro) InlineServers(it content.Item) map[string]json.RawMessage {
+	if it.Kind != content.Native || it.Harness != "kiro" || len(it.Files) != 1 ||
+		!strings.HasPrefix(it.Name, "agents/") || !strings.HasSuffix(it.Name, ".json") {
+		return nil
+	}
+	data, err := jsonc.Normalize(it.Files[0].Data)
+	if err != nil {
+		return nil
+	}
+	var agent struct {
+		MCPServers map[string]json.RawMessage `json:"mcpServers"`
+	}
+	if json.Unmarshal(data, &agent) != nil {
+		return nil
+	}
+	return agent.MCPServers
 }
 
 func allowedNative(name string) bool {

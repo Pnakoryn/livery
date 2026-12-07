@@ -19,6 +19,7 @@ base/
   skills/<name>/SKILL.md     # Agent Skills, with any files beside it
   instructions/<name>.md     # always-on or file-scoped guidance
   mcp/<name>.json            # one MCP server per file
+  prerequisites/<name>.json  # content developers get elsewhere; doctor checks it, nothing is installed
   kiro/                      # files only Kiro understands
   claude/agents/             # Claude Code subagents, copied as they are
   claude/hooks/              # scripts for Claude Code hooks, copied as they are
@@ -70,13 +71,30 @@ to no item: it is not installed, but `check` reports it the same way.
 - An MCP file describes one server and uses only these five keys: `command`, `args`, `env`, `url`,
   `headers`. Exactly one of `command` and `url` is required. Never write a secret into it; write
   `${VAR}` and each person sets the variable (livery prints a `note` for a variable that is not
-  set, see [developers.md](developers.md#variables-of-mcp-servers)).
+  set, see [developers.md](developers.md#variables-of-mcp-servers)). `livery check` reports a
+  credential written out in a server, see [livery check](#livery-check).
 
   ```json
   {"command": "github-mcp", "args": ["stdio"], "env": {"GITHUB_TOKEN": "${GITHUB_TOKEN}"}}
   ```
+
+  Three harness keys are refused on purpose, with the reason in the error:
+  - `type`: the transport comes from the server's fields, `command` for stdio and `url` for
+    HTTP. livery writes each harness's own form (`stdio`/`http` for Claude Code, `local`/`remote`
+    for opencode). A transport that can only be named, such as SSE (deprecated by the MCP
+    specification), is out of scope.
+  - `disabled` (and opencode's `enabled`): whether a server is on is each developer's choice.
+    livery keeps that key as theirs and never reports a change to it as an edit, so a layer
+    cannot set it. Stage a server by not shipping it yet, or by committing it to the default
+    branch before you tag a release, so only developers on the [`next` channel](#releases-and-channels)
+    get it.
+  - `defer_loading`: none of the harnesses livery installs for reads it.
 - `kiro/` holds native Kiro files in `steering/`, `agents/`, `hooks/` and `workflows/`; they are
-  copied to the same place below the Kiro folder. Other paths there are refused.
+  copied to the same place below the Kiro folder. Other paths there are refused. An MCP server
+  declared inside a Kiro agent file (its `mcpServers` block) reaches Kiro only. To give every
+  harness the server, ship it as `mcp/<name>.json` in the same layer as well. `livery check`
+  prints an `info  mcp servers:` line for an agent server that only Kiro gets while the bundle
+  supports another harness (see [bundle compatibility](#bundle-compatibility)).
 - `claude/` holds three things for Claude Code; other paths there are refused. Native files for
   opencode are not supported yet.
   - `agents/`: subagents, one Markdown file with frontmatter each, subfolders allowed. They are
@@ -122,8 +140,73 @@ to no item: it is not installed, but `check` reports it the same way.
     like, with `$HOME`, `~`, `$CLAUDE_PROJECT_DIR` and `$CLAUDE_CONFIG_DIR` expanded; a command
     it cannot resolve is not checked), and an `info` when a hook of the developer's own runs the
     same script, which then runs twice.
+- To pre-approve some of an MCP server's tools in Kiro, give a Kiro agent a `permissions` block in
+  its `kiro/agents/<name>.json`. The grant applies while that agent is used, and livery installs
+  and updates the agent file like any other:
+
+  ```json
+  {
+    "name": "db-reader",
+    "tools": ["@db"],
+    "permissions": {"rules": [{"capability": "mcp", "match": ["db/list_tables", "db/run_query"], "effect": "allow"}]}
+  }
+  ```
+
+  livery does not write machine-wide grants. Kiro keeps those in one file,
+  `~/.kiro/settings/permissions.yaml`, which Kiro itself rewrites when a developer chooses "Always
+  allow". A layer cannot ship that file or entries in it.
 - Teams: `teams/<team>/` has the same shape as `base/`. Developers choose them with `--team`; see
   [developers.md](developers.md#teams) for how layers combine and what a clash is.
+
+## Prerequisites
+
+A layer cannot hold a link (`livery check` reports one, and `setup` refuses it), so content that a
+developer's machine holds as a link into a separately cloned repository, such as a vendor's skill
+collection installed by its own installer, has no place in the shared repository as a link.
+Declare it as a prerequisite instead. livery never installs, changes or removes it; `livery
+doctor` tells each developer whether they have it.
+
+`teams/web/prerequisites/vendor-skills.json`:
+
+```json
+{
+  "path": "~/.kiro/skills/vendor-skills",
+  "upstream": "https://example.com/vendor/skills.git",
+  "commit": "4f1c2e9a0b7d3c6e8f5a2b1c0d9e8f7a6b5c4d3e"
+}
+```
+
+- `path` is where the content must be, a folder or a file: `~/<path>` below the home directory,
+  or a relative path below the project root (checked only by `livery doctor --project`; a
+  machine `doctor` says so as `info`). `~` is the home directory itself, also when a harness
+  folder is moved with `KIRO_HOME` or `CLAUDE_CONFIG_DIR`. It may be a link; livery reads
+  through it and never writes there.
+- `upstream` says where it comes from, in the words a developer needs: a git address, or the name
+  of the installer.
+- `commit` is optional: the full commit ID the git checkout holding `path` must be at.
+
+`livery doctor` (and `livery doctor --project`) checks each prerequisite of the installed release:
+
+```console
+ok       prerequisite vendor-skills: ~/.kiro/skills/vendor-skills is at 4f1c2e9a0b7d (from https://example.com/vendor/skills.git)
+finding  prerequisite vendor-skills: ~/.kiro/skills/vendor-skills is missing -> get it from https://example.com/vendor/skills.git at commit 4f1c2e9a… so that ~/.kiro/skills/vendor-skills exists, then run livery doctor
+finding  prerequisite vendor-skills: ~/.kiro/skills/vendor-skills is at 9b8a7c6d5e4f, the release expects 4f1c2e9a0b7d (from ...) -> git -C ... fetch, then ... checkout 4f1c2e9a…, then run livery doctor
+```
+
+- What `doctor` verifies: that `path` exists and, with `commit`, that the git checkout holding it
+  (for a file or a link, the one holding what it points to) is at that commit. A pinned `path`
+  that is not in a checkout of its own is a finding: a checkout that holds the home directory
+  or the project root (a dotfiles repository, the project itself) does not count. When git
+  refuses the checkout (a repository another user owns, see `safe.directory`; a broken
+  `.git/config`), the finding gives git's reason. A missing, unreadable or off-pin prerequisite
+  makes `doctor` exit 1.
+- What it does not verify: the content itself (files changed in the checkout but not committed
+  pass), and nothing is fetched, so it cannot tell whether `upstream` has a newer commit.
+  `livery doctor --offline` does not check prerequisites.
+- `livery check` validates the file; `livery list` shows it; `setup` and `update` write nothing
+  for it.
+- Two teams may declare the same prerequisite (identical files). The same name with a different
+  `path`, `upstream` or `commit` in two teams is a clash, like any other item.
 
 ## Bundle compatibility
 
@@ -140,7 +223,10 @@ A manifest can declare a minimum Livery release and restrict its install targets
 
 - `min_livery` is a numeric release version, with an optional leading `v`. Use the first
   Livery release that both understands the metadata and supports the features your bundle uses.
-  Development builds without an exact release version cannot satisfy a declared minimum.
+  A build from source counts as the release tag it was built after: `make build` one commit past
+  `v1.2.3` gives `1.2.3-1-g<commit>` and satisfies `1.2.3`, and so does a `-dirty` build. A build
+  with no release tag behind it (`0.0.0-dev`, a bare commit, a Go pseudo-version) cannot satisfy a
+  declared minimum; the error says so and how to build from a tag.
 - `supported_scopes` lists `machine` (the default install scope) and/or `project` (`--project`).
 - `supported_harnesses` lists harness names accepted by `livery setup --harness`. Every selected
   harness must be in the list. Setup uses its usual selection rules, so pass `--harness` explicitly
@@ -207,6 +293,27 @@ ok       secrets: 13 files scanned
   they do not make the check fail.
 - The secret scan uses the rule set of gitleaks 8.30.1 and catches common token formats, not every
   secret. A repository's CI may run gitleaks itself as well. The secret itself is never printed.
+- That rule set misses a credential with no known format, such as a long hex token after `Bearer`
+  or a free-form password. So `check` also reads every MCP server, in `mcp/<name>.json` and in
+  the `mcpServers` block of a Kiro agent file (`kiro/agents/<name>.json`; a Markdown agent is not
+  read), and reports a credential written out where a `${NAME}` reference belongs:
+  - an `env` key or header name that names a credential: `Authorization`,
+    `Proxy-Authorization`, `Cookie`, a name containing `token`, `secret`, `passw` or
+    `credential`, or a name with the word `key`, `apikey`, `auth` or `pwd` (any case; words are
+    separated by anything but a letter or digit, so `API_KEY` and `X-Auth-Token` count and
+    `KEYBOARD` and `GIT_AUTHOR_NAME` do not);
+  - a password in the `url` (`https://user:pass@host`);
+  - a `url` query parameter with such a name (`?api_key=...`).
+
+  A value (the url password included) that holds a `${NAME}` reference (`Bearer ${API_TOKEN}`,
+  `https://u:${PASS}@host`), is empty, or is `true` or `false` passes. An integer passes too
+  (`TOKEN_TTL: "3600"`), except under a key that names a password or secret (`passw`, `pwd`,
+  `secret`), where it may be a PIN. Every other key (`AWS_REGION`, `Accept`) and a `url` without
+  a password pass. The finding names the file and the key (`mcpServers.db.env.DB_PASSWORD`), never
+  the value, and is accepted by a `secrets-allow` line like any other; its fingerprint is derived
+  from the file and the key, so it stays valid when the value changes. A credential the scan
+  above already reports (a known token format, also after `Bearer`) gets only the scan's finding,
+  so one `secrets-allow` line accepts it.
 - If the scan reports something that is not a secret, add one line `<path> <fingerprint>` to
   `secrets-allow` at the repository root (the path is relative to it and slash-separated; the
   fingerprint is the 12 characters the finding shows; `#` starts a comment line). A line that

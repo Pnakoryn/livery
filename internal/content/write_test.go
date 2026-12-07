@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -128,6 +129,21 @@ func TestHeaderRefs(t *testing.T) {
 	}
 	if _, _, err := HeaderRefs(json.RawMessage(`{"url":"u","headers":{"Authorization":1}}`), "x"); err == nil {
 		t.Error("non-string header: want an error")
+	}
+}
+
+// Import replaces the same headers that livery check reports, so an imported server passes check.
+func TestHeaderRefsMatchesCheck(t *testing.T) {
+	in := json.RawMessage(`{"url":"u","headers":{"X-Db-Password":"p","X-Auth":"a","X-Author":"me","Accept":"a"}}`)
+	out, names, err := HeaderRefs(in, "s")
+	if err != nil || !slices.Equal(names, []string{"S_X_AUTH", "S_X_DB_PASSWORD"}) {
+		t.Fatalf("names %v, err %v", names, err)
+	}
+	if got := literalKeys(string(in)); !slices.Equal(got, []string{"headers.X-Auth", "headers.X-Db-Password"}) {
+		t.Errorf("check reports %v before import", got)
+	}
+	if got := literalKeys(string(out)); got != nil {
+		t.Errorf("check reports %v after import: %s", got, out)
 	}
 }
 
