@@ -67,6 +67,22 @@ func TeamOverlaps(teams [][]Item) []string {
 	return overlaps
 }
 
+// Shadowed returns, as `kind "name"` in the order of items, the items that personal has its own
+// version of (the same kind, harness and name): the items a personal layer would override.
+func Shadowed(items, personal []Item) []string {
+	pers := map[identity]bool{}
+	for _, it := range personal {
+		pers[identityOf(it)] = true
+	}
+	var out []string
+	for _, it := range items {
+		if pers[identityOf(it)] {
+			out = append(out, describe(it))
+		}
+	}
+	return out
+}
+
 // Combine merges the layers: base (level 1), the teams in config order (level 2), then
 // personal (level 3). A later level replaces an earlier item of the same identity and the
 // replacement is recorded as an override. The same identity in two teams is an exit.Finding
