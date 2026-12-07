@@ -127,7 +127,10 @@ A manifest can declare a minimum Livery release and restrict its install targets
 
 - `min_livery` is a numeric release version, with an optional leading `v`. Use the first
   Livery release that both understands the metadata and supports the features your bundle uses.
-  Development builds without an exact release version cannot satisfy a declared minimum.
+  A build from source counts as the release tag it was built after: `make build` one commit past
+  `v1.2.3` gives `1.2.3-1-g<commit>` and satisfies `1.2.3`, and so does a `-dirty` build. A build
+  with no release tag behind it (`0.0.0-dev`, a bare commit, a Go pseudo-version) cannot satisfy a
+  declared minimum; the error says so and how to build from a tag.
 - `supported_scopes` lists `machine` (the default install scope) and/or `project` (`--project`).
 - `supported_harnesses` lists harness names accepted by `livery setup --harness`. Every selected
   harness must be in the list. Setup uses its usual selection rules, so pass `--harness` explicitly
