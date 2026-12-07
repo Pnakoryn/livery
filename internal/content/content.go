@@ -51,6 +51,8 @@ type Item struct {
 	Instruction Instruction
 	// Server is the MCP server's JSON object, compacted (MCP only).
 	Server json.RawMessage
+	// Prerequisite is set for PrerequisiteKind only.
+	Prerequisite Prerequisite
 }
 
 // Manifest is livery.json at the root of the shared repository.
@@ -90,7 +92,7 @@ func LoadLayer(fsys fs.FS, layer string) ([]Item, error) {
 			if name == "README.md" {
 				continue
 			}
-			return nil, exit.Usagef("%s: %s: unexpected file at the top level; only README.md is allowed, remove or move it into skills/, instructions/, mcp/ or a harness directory", layer, name)
+			return nil, exit.Usagef("%s: %s: unexpected file at the top level; only README.md is allowed, remove or move it into skills/, instructions/, mcp/, prerequisites/ or a harness directory", layer, name)
 		}
 		var got []Item
 		var err error
@@ -101,6 +103,8 @@ func LoadLayer(fsys fs.FS, layer string) ([]Item, error) {
 			got, err = loadInstructions(fsys, layer)
 		case "mcp":
 			got, err = loadMCP(fsys, layer)
+		case PrerequisitesDir:
+			got, err = loadPrerequisites(fsys, layer)
 		default:
 			got, err = loadNative(fsys, layer, name)
 		}
@@ -263,6 +267,15 @@ func loadMCP(fsys fs.FS, layer string) ([]Item, error) {
 	return items, nil
 }
 
+// refusedMCPKeys are harness keys a shared MCP server may not set, with the reason. Each is a
+// decision, documented in docs/maintainers.md beside the allowed keys.
+var refusedMCPKeys = map[string]string{
+	"type":          "livery derives the transport from command (stdio) or url (http)",
+	"disabled":      "whether a server is on is each developer's choice in their harness, and livery keeps that key as theirs; ship the server when it is ready",
+	"enabled":       "whether a server is on is each developer's choice in their harness, and livery keeps that key as theirs; ship the server when it is ready",
+	"defer_loading": "none of the harnesses livery installs for reads it",
+}
+
 func validateServer(layer, origin string, data []byte) error {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(data, &obj); err != nil || obj == nil {
@@ -274,9 +287,13 @@ func validateServer(layer, origin string, data []byte) error {
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		if !IsMCPKey(k) {
-			return exit.Usagef("%s: %s: unknown key %q; allowed keys are %s", layer, origin, k, strings.Join(MCPKeys(), ", "))
+		if IsMCPKey(k) {
+			continue
 		}
+		if why, ok := refusedMCPKeys[k]; ok {
+			return exit.Usagef("%s: %s: key %q is not supported: %s; remove it (allowed keys are %s)", layer, origin, k, why, strings.Join(MCPKeys(), ", "))
+		}
+		return exit.Usagef("%s: %s: unknown key %q; allowed keys are %s", layer, origin, k, strings.Join(MCPKeys(), ", "))
 	}
 	_, hasCmd := obj["command"]
 	_, hasURL := obj["url"]

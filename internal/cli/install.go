@@ -168,7 +168,7 @@ func (c *change) report(command string, plan, strict bool, stdout io.Writer) err
 		_, _ = fmt.Fprintf(stdout, "note    %s\n", n)
 	}
 	for _, u := range p.Unset {
-		if command == "update" && !setsEntry(p.Result, u.Server) {
+		if command == "update" && !changes(p.Result, u) {
 			continue
 		}
 		_, _ = fmt.Fprintln(stdout, u.Line())
@@ -195,6 +195,22 @@ func (c *change) report(command string, plan, strict bool, stdout io.Writer) err
 		return apply.Diff(stdout, only)
 	}
 	return nil
+}
+
+// keptSummary is the line after "done" when the run kept files or entries of the user in the
+// shared setup's way, so a long run does not end on "done" alone; empty when it kept none.
+func keptSummary(r apply.Result) string {
+	n := 0
+	for _, a := range r.Actions {
+		if a.Op == apply.KeptYours {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("kept    %d of your path(s) in the way, so the shared version of each is not installed (the kept, yours lines above); to install them, rename or delete yours, then run %s",
+		n, r.UpdateCmd())
 }
 
 func writePlanningErrors(stdout io.Writer, errs []error) {
@@ -255,6 +271,9 @@ func applyChange(c *change, stdout io.Writer, env adapter.Env, hint string) erro
 	if n := appliedCount(p.Result); n > 0 {
 		_, _ = fmt.Fprintf(stdout, "done    %d change(s) applied\n", n)
 	}
+	if line := keptSummary(p.Result); line != "" {
+		_, _ = fmt.Fprintln(stdout, line)
+	}
 	for _, a := range p.Result.Actions {
 		if a.Op == apply.MissingEntry {
 			return exit.Findingf("%s: missing or modified; restore the recorded list elements shown above, then run %s",
@@ -267,10 +286,14 @@ func applyChange(c *change, stdout io.Writer, env adapter.Env, hint string) erro
 	return exit.Findingf("%d edited by you, kept; the rest is applied", len(c.edited))
 }
 
-// setsEntry reports whether this run sets the entry of the MCP server name.
-func setsEntry(r apply.Result, name string) bool {
+// changes reports whether the run installs u's server: it sets the shared entry, or, for a server
+// declared inline in a file, writes that file.
+func changes(r apply.Result, u engine.UnsetVars) bool {
 	for _, a := range r.Actions {
-		if a.Op == apply.SetEntry && a.Key != "" && !a.List && a.Name == name {
+		if u.In == "" && a.Op == apply.SetEntry && a.Key != "" && !a.List && a.Name == u.Server {
+			return true
+		}
+		if u.In != "" && a.Op == apply.Write && a.Key == "" && a.Origin == u.Origin {
 			return true
 		}
 	}
