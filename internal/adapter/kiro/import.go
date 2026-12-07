@@ -127,6 +127,10 @@ func parseSteering(data []byte) (content.Instruction, string) {
 	var inclusion string
 	var globs []string
 	hasPattern := false
+	// An unknown key is reported only after inclusion is read: an inclusion mode with no portable
+	// form is the reason a file is not portable, whatever other keys it has (inclusion: auto
+	// requires name and description, which are not the problem).
+	unknown := ""
 	for _, f := range fm.Fields {
 		key, value := f.Key, f.Value
 		switch key {
@@ -157,7 +161,10 @@ func parseSteering(data []byte) (content.Instruction, string) {
 				globs = append(globs, g)
 			}
 		default:
-			return content.Instruction{}, "the frontmatter key " + key + " is not inclusion or fileMatchPattern"
+			if unknown == "" {
+				unknown = key
+			}
+			continue // its list items, if any, belong to the unknown key
 		}
 		for _, item := range f.Items {
 			if key != "fileMatchPattern" {
@@ -170,23 +177,28 @@ func parseSteering(data []byte) (content.Instruction, string) {
 			globs = append(globs, g)
 		}
 	}
+	switch inclusion {
+	case "", "always", "fileMatch":
+	default:
+		return content.Instruction{}, "inclusion: " + inclusion + " is not always or fileMatch"
+	}
+	if unknown != "" {
+		return content.Instruction{}, "the frontmatter key " + unknown + " is not inclusion or fileMatchPattern"
+	}
 	if fm.Malformed > 0 {
 		return content.Instruction{}, "a frontmatter line is not key: value"
 	}
 	body := fm.Body
-	switch inclusion {
-	case "", "always":
-		if hasPattern {
-			return content.Instruction{}, "it has fileMatchPattern but is not inclusion: fileMatch"
-		}
-		return content.Instruction{Body: body}, ""
-	case "fileMatch":
+	if inclusion == "fileMatch" {
 		if len(globs) == 0 {
 			return content.Instruction{}, "inclusion: fileMatch has no fileMatchPattern"
 		}
 		return content.Instruction{Globs: globs, Body: body}, ""
 	}
-	return content.Instruction{}, "inclusion: " + inclusion + " is not always or fileMatch"
+	if hasPattern {
+		return content.Instruction{}, "it has fileMatchPattern but is not inclusion: fileMatch"
+	}
+	return content.Instruction{Body: body}, ""
 }
 
 func (im *importer) native(top string) error {
