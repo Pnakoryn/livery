@@ -41,13 +41,39 @@ func TestImportSteeringReasonNamesInclusion(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			reason := reasonFor(t, c.frontmatter)
-			if !strings.Contains(reason, "inclusion: ") || !strings.Contains(reason, "is not always or fileMatch") {
+			if !strings.Contains(reason, "inclusion: ") || !strings.Contains(reason, "has no portable form") {
 				t.Errorf("reason = %q, want it to name the inclusion mode", reason)
 			}
 			if strings.Contains(reason, "frontmatter key") || strings.Contains(reason, "list item") {
 				t.Errorf("reason = %q, must not blame another key", reason)
 			}
 		})
+	}
+}
+
+// The note for a mode with no portable form says what the mode does and names both portable
+// options, in Kiro's own terms.
+func TestImportSteeringNoteNamesThePortableOptions(t *testing.T) {
+	t.Parallel()
+	for fm, mode := range map[string]string{
+		"inclusion: auto\nname: x\ndescription: d\n": "inclusion: auto (loaded when relevant) has no portable form",
+		"inclusion: manual\n":                        "inclusion: manual (loaded when referenced) has no portable form",
+		"inclusion: someday\n":                       "inclusion: someday has no portable form",
+	} {
+		env, root := importEnv(t)
+		put(t, filepath.Join(root, "steering", "x.md"), "---\n"+fm+"---\n\nbody\n", 0o644)
+		var note string
+		_, skipped := doImport(t, env)
+		for _, s := range skipped {
+			if strings.HasSuffix(s.Path, "x.md") {
+				note = s.Reason
+			}
+		}
+		want := "imported as a Kiro-only file: " + mode +
+			"; to share it with every harness, make it always-on (inclusion: always) or give it file patterns (inclusion: fileMatch with fileMatchPattern)"
+		if note != want {
+			t.Errorf("%q:\nnote = %q\nwant   %q", fm, note, want)
+		}
 	}
 }
 

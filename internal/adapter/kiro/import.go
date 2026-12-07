@@ -101,7 +101,7 @@ func (im *importer) steering() error {
 			})
 			continue
 		}
-		im.Note(p, "imported as a Kiro-only file: "+why+"; shared instructions can only be always-on or have file patterns")
+		im.Note(p, "imported as a Kiro-only file: "+why+"; to share it with every harness, make it always-on (inclusion: always) or give it file patterns (inclusion: fileMatch with fileMatchPattern)")
 		f.Path = origin
 		im.found = append(im.found, adapter.Found{
 			Item: content.Item{Kind: content.Native, Name: origin, Harness: "kiro", Origin: origin,
@@ -180,7 +180,14 @@ func parseSteering(data []byte) (content.Instruction, string) {
 	switch inclusion {
 	case "", "always", "fileMatch":
 	default:
-		return content.Instruction{}, "inclusion: " + inclusion + " is not always or fileMatch"
+		mode := ""
+		switch inclusion {
+		case "auto":
+			mode = " (loaded when relevant)"
+		case "manual":
+			mode = " (loaded when referenced)"
+		}
+		return content.Instruction{}, "inclusion: " + inclusion + mode + " has no portable form"
 	}
 	if unknown != "" {
 		return content.Instruction{}, "the frontmatter key " + unknown + " is not inclusion or fileMatchPattern"
