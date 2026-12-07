@@ -109,6 +109,21 @@ to no item: it is not installed, but `check` reports it the same way.
     like, with `$HOME`, `~`, `$CLAUDE_PROJECT_DIR` and `$CLAUDE_CONFIG_DIR` expanded; a command
     it cannot resolve is not checked), and an `info` when a hook of the developer's own runs the
     same script, which then runs twice.
+- To pre-approve some of an MCP server's tools in Kiro, give a Kiro agent a `permissions` block in
+  its `kiro/agents/<name>.json`. The grant applies while that agent is used, and livery installs
+  and updates the agent file like any other:
+
+  ```json
+  {
+    "name": "db-reader",
+    "tools": ["@db"],
+    "permissions": {"rules": [{"capability": "mcp", "match": ["db/list_tables", "db/run_query"], "effect": "allow"}]}
+  }
+  ```
+
+  livery does not write machine-wide grants. Kiro keeps those in one file,
+  `~/.kiro/settings/permissions.yaml`, which Kiro itself rewrites when a developer chooses "Always
+  allow". A layer cannot ship that file or entries in it.
 - Teams: `teams/<team>/` has the same shape as `base/`. Developers choose them with `--team`; see
   [developers.md](developers.md#teams) for how layers combine and what a clash is.
 
