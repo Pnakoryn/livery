@@ -99,6 +99,11 @@ func Check(env adapter.Env, dir, version string) []CheckLine {
 		layerItems = append(layerItems, t.items...)
 	}
 	literals := mcpLiterals(layerItems)
+	teamItems := make([][]content.Item, len(teams))
+	for i, t := range teams {
+		teamItems[i] = t.items
+	}
+	oneHarness := oneHarnessServers(base, teamItems, supportedHarnesses)
 
 	// 3. render
 	names := Names()
@@ -211,8 +216,69 @@ func Check(env adapter.Env, dir, version string) []CheckLine {
 		add("finding", "render "+h, "no adapter for harness "+h, "the registered harnesses: "+strings.Join(names, ", ")+"; remove or move the folder")
 	}
 
+	out = append(out, oneHarness...)
+
 	// 4. secrets
 	return append(out, checkSecrets(dir, literals)...)
+}
+
+// oneHarnessServers returns an info line for each MCP server a native file declares inline
+// (adapter.ServerEmbedder) that only the file's harness gets: neither its layer nor base ships a
+// shared mcp/<name>.json of that name, while the bundle supports another harness (supported, or
+// every registered harness when it is nil). A server tied to one agent can be on purpose, so it
+// is info, not a finding.
+func oneHarnessServers(base []content.Item, teams [][]content.Item, supported []string) []CheckLine {
+	if supported == nil {
+		supported = Names()
+	}
+	shared := func(items []content.Item) map[string]bool {
+		m := map[string]bool{}
+		for _, it := range items {
+			if it.Kind == content.MCP {
+				m[it.Name] = true
+			}
+		}
+		return m
+	}
+	inBase := shared(base)
+	var out []CheckLine
+	for _, items := range append([][]content.Item{base}, teams...) {
+		inLayer := shared(items)
+		for _, it := range items {
+			if it.Kind != content.Native {
+				continue
+			}
+			var others []string
+			for _, h := range supported {
+				if h != it.Harness {
+					others = append(others, h)
+				}
+			}
+			if len(others) == 0 {
+				continue
+			}
+			for _, a := range Adapters() {
+				e, ok := a.(adapter.ServerEmbedder)
+				if !ok || a.Name() != it.Harness {
+					continue
+				}
+				dir := "base"
+				if team, ok := strings.CutPrefix(it.Layer, "team:"); ok {
+					dir = path.Join("teams", team)
+				}
+				for _, name := range slices.Sorted(maps.Keys(e.InlineServers(it))) {
+					if inLayer[name] || inBase[name] {
+						continue
+					}
+					out = append(out, CheckLine{Status: "info", Check: "mcp servers",
+						Detail: fmt.Sprintf("%s: server %s is declared only in this %s file, so it does not reach %s",
+							path.Join(dir, it.Origin), name, it.Harness, strings.Join(others, ", ")),
+						Fix: fmt.Sprintf("to give every harness the server, add it as %s/mcp/%s.json", dir, name)})
+				}
+			}
+		}
+	}
+	return out
 }
 
 // mcpLiterals returns a finding for every credential an MCP server of the items writes out
