@@ -5,14 +5,17 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/Pnakoryn/livery/internal/adapter"
 	"github.com/Pnakoryn/livery/internal/apply"
 	"github.com/Pnakoryn/livery/internal/config"
+	"github.com/Pnakoryn/livery/internal/content"
 	"github.com/Pnakoryn/livery/internal/engine"
 	"github.com/Pnakoryn/livery/internal/exit"
 	"github.com/Pnakoryn/livery/internal/lock"
@@ -57,6 +60,7 @@ func doctor(args []string, stdout io.Writer, env adapter.Env) error {
 	d.checkHooks(cfg, p)
 	d.checkEdited(p)
 	d.checkKeptYours(p)
+	d.checkPrerequisites(p)
 	missingEntries := d.checkMissing(p)
 	d.showOverrides(p)
 	d.showUnset(p)
@@ -235,6 +239,93 @@ func (d *doctorRun) checkKeptYours(p engine.Prepared) {
 	if n == 0 {
 		d.line("ok", "kept, yours", "nothing of yours is in the way", "")
 	}
+}
+
+// checkPrerequisites checks each prerequisite of the release: its path exists and, when it has
+// a commit, the git checkout holding it is at that commit. It only reads (a linked path is
+// read through, nothing is written) and never fetches. A relative path is below the project
+// root, so it is checked in project scope only.
+func (d *doctorRun) checkPrerequisites(p engine.Prepared) {
+	for _, it := range p.Items {
+		if it.Kind != content.PrerequisiteKind {
+			continue
+		}
+		pr := it.Prerequisite
+		name := "prerequisite " + it.Name
+		var abs string
+		if rest, ok := pr.InHome(); ok {
+			abs = filepath.Join(d.env.Home, filepath.FromSlash(rest))
+		} else if d.env.Project != "" {
+			abs = filepath.Join(d.env.Project, filepath.FromSlash(pr.Path))
+		} else {
+			d.line("info", name, pr.Path+" is below a project root; it is checked by livery doctor --project", "")
+			continue
+		}
+		get := "get it from " + pr.Upstream
+		if pr.Commit != "" {
+			get += " at commit " + pr.Commit
+		}
+		get += " so that " + pr.Path + " exists, then run livery doctor" + projectArg(d.env)
+		st, err := os.Stat(abs)
+		if errors.Is(err, fs.ErrNotExist) {
+			d.line("finding", name, pr.Path+" is missing", get)
+			continue
+		}
+		if err != nil {
+			d.line("finding", name, pr.Path+": cannot read: "+err.Error(), "fix the link or the permissions, then run livery doctor"+projectArg(d.env))
+			continue
+		}
+		if pr.Commit == "" {
+			d.line("ok", name, pr.Path+" is present (from "+pr.Upstream+")", "")
+			continue
+		}
+		dir := abs
+		if !st.IsDir() {
+			// A file: its checkout is the one holding the file itself, which for a link is
+			// where the link points (read only).
+			target, err := filepath.EvalSymlinks(abs)
+			if err != nil {
+				target = abs
+			}
+			dir = filepath.Dir(target)
+		}
+		head, top, ok := source.HeadCommit(dir)
+		if ok && d.enclosing(top) {
+			// The checkout found is the home's or the project's own repository (dotfiles, the
+			// project itself), not a clone of the prerequisite: its commit says nothing.
+			ok = false
+		}
+		switch {
+		case !ok:
+			d.line("finding", name, pr.Path+" is not in its own git checkout, so its commit cannot be compared with "+source.ShortCommit(pr.Commit), get)
+		case head != pr.Commit:
+			d.line("finding", name, pr.Path+" is at "+source.ShortCommit(head)+", the release expects "+source.ShortCommit(pr.Commit)+" (from "+pr.Upstream+")",
+				"git -C "+argQuote(dir)+" fetch, then git -C "+argQuote(dir)+" checkout "+pr.Commit+", then run livery doctor"+projectArg(d.env))
+		default:
+			d.line("ok", name, pr.Path+" is at "+source.ShortCommit(pr.Commit)+" (from "+pr.Upstream+")", "")
+		}
+	}
+}
+
+// enclosing reports whether the git top-level folder top is the home directory or the project
+// root, or holds one of them: a repository of the developer's own, not a prerequisite's clone.
+func (d *doctorRun) enclosing(top string) bool {
+	resolved := func(p string) string {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return r
+		}
+		return filepath.Clean(p)
+	}
+	top = resolved(top)
+	for _, p := range []string{d.env.Home, d.env.Project} {
+		if p == "" {
+			continue
+		}
+		if rel, err := filepath.Rel(top, resolved(p)); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkMissing reports deferred list entries in either scope and other missing content in

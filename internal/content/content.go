@@ -51,6 +51,8 @@ type Item struct {
 	Instruction Instruction
 	// Server is the MCP server's JSON object, compacted (MCP only).
 	Server json.RawMessage
+	// Prerequisite is set for PrerequisiteKind only.
+	Prerequisite Prerequisite
 }
 
 // Manifest is livery.json at the root of the shared repository.
@@ -90,7 +92,7 @@ func LoadLayer(fsys fs.FS, layer string) ([]Item, error) {
 			if name == "README.md" {
 				continue
 			}
-			return nil, exit.Usagef("%s: %s: unexpected file at the top level; only README.md is allowed, remove or move it into skills/, instructions/, mcp/ or a harness directory", layer, name)
+			return nil, exit.Usagef("%s: %s: unexpected file at the top level; only README.md is allowed, remove or move it into skills/, instructions/, mcp/, prerequisites/ or a harness directory", layer, name)
 		}
 		var got []Item
 		var err error
@@ -101,6 +103,8 @@ func LoadLayer(fsys fs.FS, layer string) ([]Item, error) {
 			got, err = loadInstructions(fsys, layer)
 		case "mcp":
 			got, err = loadMCP(fsys, layer)
+		case PrerequisitesDir:
+			got, err = loadPrerequisites(fsys, layer)
 		default:
 			got, err = loadNative(fsys, layer, name)
 		}
