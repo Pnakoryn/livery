@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 
@@ -47,12 +48,30 @@ func validateSupportList(field string, values, allowed []string) error {
 	return nil
 }
 
+// describeRe is what `git describe --tags --dirty` gives for a build at or after release tag
+// X.Y.Z: X.Y.Z, then -N-g<commit> for N commits after it, then -dirty for a changed tree
+// (+dirty is Go's own build stamp). Group 1 is the release.
+var describeRe = regexp.MustCompile(`^v?([0-9]+\.[0-9]+\.[0-9]+)(?:-[0-9]+-g[0-9a-f]+)?(?:[-+]dirty)?$`)
+
+// buildRelease is the release a build of version is at least: X.Y.Z for X.Y.Z itself and for
+// a build after tag X.Y.Z; false for anything else (0.0.0-dev, a bare commit, a pseudo-version).
+func buildRelease(version string) (string, bool) {
+	m := describeRe.FindStringSubmatch(version)
+	if m == nil || m[1] == "0.0.0" {
+		return "", false
+	}
+	return m[1], true
+}
+
 func checkMinimum(m content.Manifest, version, retry string) error {
 	if m.MinLivery == "" {
 		return nil
 	}
-	current := releaseTag(version)
-	if _, ok := source.ReleaseVersion(current); ok && !source.Newer(releaseTag(m.MinLivery), current) {
+	release, ok := buildRelease(version)
+	if !ok {
+		return exit.Environmentf("livery.json: min_livery requires Livery %s or newer, and this development build (%s) has no release version to compare; install Livery %s or newer, or build livery from a release tag (git checkout vX.Y.Z, then make build), then rerun %s", m.MinLivery, version, m.MinLivery, retry)
+	}
+	if !source.Newer(releaseTag(m.MinLivery), releaseTag(release)) {
 		return nil
 	}
 	return exit.Environmentf("livery.json: min_livery requires Livery %s or newer (running %s); install Livery %s or newer, then rerun %s", m.MinLivery, version, m.MinLivery, retry)
