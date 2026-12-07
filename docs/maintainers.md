@@ -63,6 +63,18 @@ to no item: it is not installed, but `check` reports it the same way.
   ```json
   {"command": "github-mcp", "args": ["stdio"], "env": {"GITHUB_TOKEN": "${GITHUB_TOKEN}"}}
   ```
+
+  Three harness keys are refused on purpose, with the reason in the error:
+  - `type`: the transport comes from the server's fields, `command` for stdio and `url` for
+    HTTP. livery writes each harness's own form (`stdio`/`http` for Claude Code, `local`/`remote`
+    for opencode). A transport that can only be named, such as SSE (deprecated by the MCP
+    specification), is out of scope.
+  - `disabled` (and opencode's `enabled`): whether a server is on is each developer's choice.
+    livery keeps that key as theirs and never reports a change to it as an edit, so a layer
+    cannot set it. Stage a server by not shipping it yet, or by committing it to the default
+    branch before you tag a release, so only developers on the [`next` channel](#releases-and-channels)
+    get it.
+  - `defer_loading`: none of the harnesses livery installs for reads it.
 - `kiro/` holds native Kiro files in `steering/`, `agents/`, `hooks/` and `workflows/`; they are
   copied to the same place below the Kiro folder. Other paths there are refused.
 - `claude/` holds three things for Claude Code; other paths there are refused. Native files for
