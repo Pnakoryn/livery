@@ -172,6 +172,39 @@ func TestPrerequisiteFileAndEnclosingRepository(t *testing.T) {
 	}
 }
 
+// When git refuses the checkout (here a broken config; another user's repository is the same
+// case), doctor says what git says instead of telling the developer to get the content again.
+func TestPrerequisiteCheckoutGitRefuses(t *testing.T) {
+	t.Parallel()
+	up, commit := upstream(t)
+	f := files("skill v1\n")
+	f["base/prerequisites/vendor.json"] = `{"path": "~/vendor", "upstream": "https://example.com/v.git", "commit": "` + commit + `"}`
+	src := enginetest.Source(t, f, "v0.1.0")
+	env := enginetest.Env(t)
+	if err := os.Symlink(up, filepath.Join(env.Home, "vendor")); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := os.OpenFile(filepath.Join(up, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.WriteString("[core\nbroken"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errs := runSetup(t, env, "", false, "--source", src, "--harness", "kiro"); code != 0 {
+		t.Fatalf("setup: %d %s%s", code, out, errs)
+	}
+	code, out, _ := runDoctor(t, env)
+	got := linesWith(out, "prerequisite vendor:")
+	if code != 1 || len(got) != 1 || !hasAll(got[0], "finding", "~/vendor: git cannot read its checkout: bad config", "safe.directory", "livery doctor") ||
+		strings.Contains(got[0], "get it from") {
+		t.Errorf("exit %d, lines %q", code, got)
+	}
+}
+
 // Two teams with the same name but a different pin clash like any other item.
 func TestPrerequisiteDifferentPinsClash(t *testing.T) {
 	t.Parallel()

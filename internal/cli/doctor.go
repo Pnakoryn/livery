@@ -289,14 +289,19 @@ func (d *doctorRun) checkPrerequisites(p engine.Prepared) {
 			}
 			dir = filepath.Dir(target)
 		}
-		head, top, ok := source.HeadCommit(dir)
-		if ok && d.enclosing(top) {
+		head, top, err := source.HeadCommit(dir)
+		if err == nil && d.enclosing(top) {
 			// The checkout found is the home's or the project's own repository (dotfiles, the
 			// project itself), not a clone of the prerequisite: its commit says nothing.
-			ok = false
+			err = source.ErrNotCheckout
 		}
 		switch {
-		case !ok:
+		case err != nil && !errors.Is(err, source.ErrNotCheckout):
+			// git refuses the checkout (safe.directory, a broken config): getting the content
+			// again would not help, so say what git says.
+			d.line("finding", name, pr.Path+": git cannot read its checkout: "+err.Error(),
+				"fix what git reports (for a repository another user owns, see safe.directory in git help config), then run livery doctor"+projectArg(d.env))
+		case err != nil:
 			d.line("finding", name, pr.Path+" is not in its own git checkout, so its commit cannot be compared with "+source.ShortCommit(pr.Commit), get)
 		case head != pr.Commit:
 			d.line("finding", name, pr.Path+" is at "+source.ShortCommit(head)+", the release expects "+source.ShortCommit(pr.Commit)+" (from "+pr.Upstream+")",

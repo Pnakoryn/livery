@@ -164,8 +164,10 @@ finding  prerequisite vendor-skills: ~/.kiro/skills/vendor-skills is at 9b8a7c6d
 - What `doctor` verifies: that `path` exists and, with `commit`, that the git checkout holding it
   (for a file or a link, the one holding what it points to) is at that commit. A pinned `path`
   that is not in a checkout of its own is a finding: a checkout that holds the home directory
-  or the project root (a dotfiles repository, the project itself) does not count. A missing,
-  unreadable or off-pin prerequisite makes `doctor` exit 1.
+  or the project root (a dotfiles repository, the project itself) does not count. When git
+  refuses the checkout (a repository another user owns, see `safe.directory`; a broken
+  `.git/config`), the finding gives git's reason. A missing, unreadable or off-pin prerequisite
+  makes `doctor` exit 1.
 - What it does not verify: the content itself (files changed in the checkout but not committed
   pass), and nothing is fetched, so it cannot tell whether `upstream` has a newer commit.
   `livery doctor --offline` does not check prerequisites.
