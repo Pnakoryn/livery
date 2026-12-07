@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -73,8 +74,20 @@ type Prepared struct {
 // UnsetVars are the variables an MCP server refers to that are not set.
 type UnsetVars struct {
 	Server string
+	// In is set for a server declared inline in a native file (a Kiro agent): the file as the
+	// shared repository names it below its layer, e.g. "kiro/agents/t1.json". Origin is then the
+	// origin ("<layer>: <In>") of the file's write action.
+	In, Origin string
 	// Names are sorted.
 	Names []string
+}
+
+// Label names the server in a line: "mcp docs", or "mcp db in kiro/agents/t1.json".
+func (u UnsetVars) Label() string {
+	if u.In != "" {
+		return "mcp " + u.Server + " in " + u.In
+	}
+	return "mcp " + u.Server
 }
 
 // Problem says which variables are not set, e.g. "A, B are not set in this shell".
@@ -97,7 +110,7 @@ func (u UnsetVars) Fix() string {
 
 // Line is the note line (without a newline) that tells the user about u.
 func (u UnsetVars) Line() string {
-	return "note    mcp " + u.Server + ": " + u.Problem() + "; " + u.Fix()
+	return "note    " + u.Label() + ": " + u.Problem() + "; " + u.Fix()
 }
 
 var varRefRe = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
@@ -120,16 +133,13 @@ func collectRefs(v any, into map[string]bool) {
 	}
 }
 
-// unsetVars finds, in the source MCP items, the referenced variables that env does not set.
-func unsetVars(items []content.Item, env adapter.Env) []UnsetVars {
-	var res []UnsetVars
-	for _, it := range items {
-		if it.Kind != content.MCP {
-			continue
-		}
+// unsetVars finds the referenced variables that env does not set, in the shared MCP items and in
+// the servers a native item of one of harnesses declares inline (adapter.ServerEmbedder).
+func unsetVars(items []content.Item, env adapter.Env, harnesses []string) []UnsetVars {
+	unset := func(server json.RawMessage) []string {
 		var v any
-		if json.Unmarshal(it.Server, &v) != nil {
-			continue
+		if json.Unmarshal(server, &v) != nil {
+			return nil
 		}
 		refs := map[string]bool{}
 		collectRefs(v, refs)
@@ -139,11 +149,33 @@ func unsetVars(items []content.Item, env adapter.Env) []UnsetVars {
 				names = append(names, n)
 			}
 		}
-		if len(names) == 0 {
-			continue
-		}
 		sort.Strings(names)
-		res = append(res, UnsetVars{Server: it.Name, Names: names})
+		return names
+	}
+	var res []UnsetVars
+	for _, it := range items {
+		switch it.Kind {
+		case content.MCP:
+			if names := unset(it.Server); len(names) > 0 {
+				res = append(res, UnsetVars{Server: it.Name, Names: names})
+			}
+		case content.Native:
+			if !slices.Contains(harnesses, it.Harness) {
+				continue
+			}
+			for _, a := range Adapters() {
+				e, ok := a.(adapter.ServerEmbedder)
+				if !ok || a.Name() != it.Harness {
+					continue
+				}
+				servers := e.InlineServers(it)
+				for _, name := range slices.Sorted(maps.Keys(servers)) {
+					if names := unset(servers[name]); len(names) > 0 {
+						res = append(res, UnsetVars{Server: name, In: it.Origin, Origin: it.Layer + ": " + it.Origin, Names: names})
+					}
+				}
+			}
+		}
 	}
 	return res
 }
@@ -347,7 +379,7 @@ func render(env adapter.Env, p *Prepared, base []content.Item, teams [][]content
 	}
 	p.Overrides = append(p.Overrides, overrides...)
 	p.Items = items
-	p.Unset = unsetVars(items, env)
+	p.Unset = unsetVars(items, env, harnesses)
 
 	names := Names()
 	for _, it := range items {

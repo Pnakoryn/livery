@@ -281,6 +281,10 @@ note    mcp github: GITHUB_TOKEN is not set in this shell; set it before you sta
 - `update` prints it only when the run sets that server's entry.
 - `doctor` prints the same as an `info` line, `info     mcp github: ... -> set it before ...`.
 - `${VAR:-default}` is not listed.
+- A server declared inside an installed Kiro agent file (the `mcpServers` block of
+  `kiro/agents/<name>.json`) gets the same lines, naming the server and the file:
+  `note    mcp db in kiro/agents/t1.json: ...`. `update` prints it only when the run writes that
+  file. A Markdown agent is not read.
 
 Set the variable where your coding agent starts, for example `export GITHUB_TOKEN=...` in your
 shell's startup file. The note is no finding: the exit code stays 0.

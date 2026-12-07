@@ -168,7 +168,7 @@ func (c *change) report(command string, plan, strict bool, stdout io.Writer) err
 		_, _ = fmt.Fprintf(stdout, "note    %s\n", n)
 	}
 	for _, u := range p.Unset {
-		if command == "update" && !setsEntry(p.Result, u.Server) {
+		if command == "update" && !changes(p.Result, u) {
 			continue
 		}
 		_, _ = fmt.Fprintln(stdout, u.Line())
@@ -267,10 +267,14 @@ func applyChange(c *change, stdout io.Writer, env adapter.Env, hint string) erro
 	return exit.Findingf("%d edited by you, kept; the rest is applied", len(c.edited))
 }
 
-// setsEntry reports whether this run sets the entry of the MCP server name.
-func setsEntry(r apply.Result, name string) bool {
+// changes reports whether the run installs u's server: it sets the shared entry, or, for a server
+// declared inline in a file, writes that file.
+func changes(r apply.Result, u engine.UnsetVars) bool {
 	for _, a := range r.Actions {
-		if a.Op == apply.SetEntry && a.Key != "" && !a.List && a.Name == name {
+		if u.In == "" && a.Op == apply.SetEntry && a.Key != "" && !a.List && a.Name == u.Server {
+			return true
+		}
+		if u.In != "" && a.Op == apply.Write && a.Key == "" && a.Origin == u.Origin {
 			return true
 		}
 	}
