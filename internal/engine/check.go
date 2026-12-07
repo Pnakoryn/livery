@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -92,6 +93,12 @@ func Check(env adapter.Env, dir, version string) []CheckLine {
 			}
 		}
 	}
+
+	layerItems := slices.Clone(base)
+	for _, t := range teams {
+		layerItems = append(layerItems, t.items...)
+	}
+	literals := mcpLiterals(layerItems)
 
 	// 3. render
 	names := Names()
@@ -205,7 +212,41 @@ func Check(env adapter.Env, dir, version string) []CheckLine {
 	}
 
 	// 4. secrets
-	return append(out, checkSecrets(dir)...)
+	return append(out, checkSecrets(dir, literals)...)
+}
+
+// mcpLiterals returns a finding for every credential an MCP server of the items writes out
+// instead of reading it from a variable: a shared MCP file, or a native file an adapter reads
+// inline servers from. The finding's path is relative to the repository root.
+func mcpLiterals(items []content.Item) []secrets.Finding {
+	var out []secrets.Finding
+	for _, it := range items {
+		dir := "base"
+		if team, ok := strings.CutPrefix(it.Layer, "team:"); ok {
+			dir = path.Join("teams", team)
+		}
+		file := path.Join(dir, it.Origin)
+		switch it.Kind {
+		case content.MCP:
+			for _, key := range content.LiteralCredentials(it.Server) {
+				out = append(out, secrets.LiteralFinding(file, key))
+			}
+		case content.Native:
+			for _, a := range Adapters() {
+				e, ok := a.(adapter.ServerEmbedder)
+				if !ok || a.Name() != it.Harness {
+					continue
+				}
+				servers := e.InlineServers(it)
+				for _, name := range slices.Sorted(maps.Keys(servers)) {
+					for _, key := range content.LiteralCredentials(servers[name]) {
+						out = append(out, secrets.LiteralFinding(file, "mcpServers."+name+"."+key))
+					}
+				}
+			}
+		}
+	}
+	return out
 }
 
 // renderCheck validates rendered destinations and entries without reading installed files.
@@ -224,7 +265,9 @@ func renderCheck(a adapter.Adapter, items []content.Item, env adapter.Env) ([]st
 	return plan.Notes, nil
 }
 
-func checkSecrets(dir string) []CheckLine {
+// checkSecrets scans every file below dir and reports the scan's findings and literals (from
+// mcpLiterals), both filtered by secrets-allow.
+func checkSecrets(dir string, literals []secrets.Finding) []CheckLine {
 	var out []CheckLine
 	add := func(status, check, path, detail, fix string) {
 		out = append(out, CheckLine{Status: status, Check: check, Detail: detail, Fix: fix, Path: path})
@@ -303,6 +346,14 @@ func checkSecrets(dir string) []CheckLine {
 	})
 	if err != nil {
 		add("finding", "secrets", "", exit.OneLine(err, "; "), "")
+	}
+	for _, f := range literals {
+		if allow.Allows(f) {
+			continue
+		}
+		found++
+		add("finding", "secrets", f.Path, fmt.Sprintf("%s: %s is written out; a credential there must be a ${NAME} reference (fingerprint %s)", f.Path, f.Key, f.Fingerprint),
+			fmt.Sprintf("write ${NAME} (in a header, \"Bearer ${NAME}\") and have each developer set NAME; if it is not a secret, add the line \"%s %s\" to secrets-allow", f.Path, f.Fingerprint))
 	}
 	if found == 0 && err == nil && len(out) == 0 {
 		add("ok", "secrets", "", fmt.Sprintf("%d files scanned", files), "")

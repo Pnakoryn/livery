@@ -223,21 +223,6 @@ var (
 	refNameBadRe = regexp.MustCompile(`[^A-Z0-9]`)
 )
 
-// secretHeader reports whether a header name, compared without case, usually carries a secret.
-func secretHeader(name string) bool {
-	n := strings.ToLower(name)
-	switch n {
-	case "authorization", "proxy-authorization", "cookie":
-		return true
-	}
-	for _, w := range []string{"key", "token", "secret", "password"} {
-		if strings.Contains(n, w) {
-			return true
-		}
-	}
-	return false
-}
-
 // HeaderRefName is the variable name HeaderRefs uses for header of the server named server:
 // <SERVER>_<HEADER> in upper case, every character outside A-Z0-9 turned into _.
 func HeaderRefName(server, header string) string {
@@ -248,9 +233,8 @@ func HeaderRefName(server, header string) string {
 	return n
 }
 
-// HeaderRefs replaces the value of every header of the server that usually carries a secret
-// (Authorization, Proxy-Authorization, Cookie, or a name containing key, token, secret or
-// password, without case) by ${<SERVER>_<HEADER>}, unless the value already contains a ${NAME}
+// HeaderRefs replaces the value of every header of the server whose name SecretName matches
+// by ${<SERVER>_<HEADER>}, unless the value already contains a ${NAME}
 // reference. A value starting with "Bearer " or "Basic " keeps that word. Other headers are
 // unchanged. It returns the sorted names it used; the rest of the server is unchanged.
 func HeaderRefs(server json.RawMessage, name string) (out json.RawMessage, names []string, err error) {
@@ -274,7 +258,7 @@ func HeaderRefs(server json.RawMessage, name string) (out json.RawMessage, names
 	changed := false
 	owner := map[string]string{}
 	for i, k := range hkeys {
-		if !secretHeader(k) {
+		if !SecretName(k) {
 			continue
 		}
 		var s string
