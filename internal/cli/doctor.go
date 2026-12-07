@@ -267,7 +267,7 @@ func (d *doctorRun) showOverrides(p engine.Prepared) {
 // showUnset shows the unset variables of MCP servers: info only, never a finding.
 func (d *doctorRun) showUnset(p engine.Prepared) {
 	for _, u := range p.Unset {
-		d.line("info", "mcp "+u.Server, u.Problem(), u.Fix())
+		d.line("info", u.Label(), u.Problem(), u.Fix())
 	}
 }
 
