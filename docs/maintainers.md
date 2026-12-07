@@ -54,6 +54,19 @@ to no item: it is not installed, but `check` reports it the same way.
 
   Use the standard library first. Wrap errors with context.
   ```
+
+  What each harness gets, and so when the instruction is loaded:
+
+  | Frontmatter | Kiro `steering/<name>.md` | Claude Code `rules/<name>.md` | opencode |
+  | --- | --- | --- | --- |
+  | no `globs` | `inclusion: always`: every turn | no frontmatter: every turn | every turn |
+  | `globs` | `inclusion: fileMatch` and `fileMatchPattern`: for matching files | `paths:` list: for matching files | every turn (`note`) |
+
+  `description` is not written for any harness. A rule that loads only when it looks relevant
+  (Kiro `inclusion: auto`) or when referenced (`inclusion: manual`) has no portable form:
+  `livery import` keeps it as a Kiro-only file in `kiro/steering/` and says so. To share it with
+  every harness, choose always-on (no `globs`, which costs context every turn) or `globs` (loaded
+  for matching files).
 - An MCP file describes one server and uses only these five keys: `command`, `args`, `env`, `url`,
   `headers`. Exactly one of `command` and `url` is required. Never write a secret into it; write
   `${VAR}` and each person sets the variable (livery prints a `note` for a variable that is not
