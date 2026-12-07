@@ -284,8 +284,8 @@ func oneHarnessServers(base []content.Item, teams [][]content.Item, supported []
 // mcpLiterals returns a finding for every credential an MCP server of the items writes out
 // instead of reading it from a variable: a shared MCP file, or a native file an adapter reads
 // inline servers from. The finding's path is relative to the repository root.
-func mcpLiterals(items []content.Item) []secrets.Finding {
-	var out []secrets.Finding
+func mcpLiterals(items []content.Item) []literal {
+	var out []literal
 	for _, it := range items {
 		dir := "base"
 		if team, ok := strings.CutPrefix(it.Layer, "team:"); ok {
@@ -294,8 +294,8 @@ func mcpLiterals(items []content.Item) []secrets.Finding {
 		file := path.Join(dir, it.Origin)
 		switch it.Kind {
 		case content.MCP:
-			for _, key := range content.LiteralCredentials(it.Server) {
-				out = append(out, secrets.LiteralFinding(file, key))
+			for _, l := range content.LiteralCredentials(it.Server) {
+				out = append(out, newLiteral(file, l.Key, l.Value))
 			}
 		case content.Native:
 			for _, a := range Adapters() {
@@ -305,14 +305,30 @@ func mcpLiterals(items []content.Item) []secrets.Finding {
 				}
 				servers := e.InlineServers(it)
 				for _, name := range slices.Sorted(maps.Keys(servers)) {
-					for _, key := range content.LiteralCredentials(servers[name]) {
-						out = append(out, secrets.LiteralFinding(file, "mcpServers."+name+"."+key))
+					for _, l := range content.LiteralCredentials(servers[name]) {
+						out = append(out, newLiteral(file, "mcpServers."+name+"."+l.Key, l.Value))
 					}
 				}
 			}
 		}
 	}
 	return out
+}
+
+// literal is the finding for a credential written out in an MCP server, with the fingerprints
+// the secret scan would give its value (the whole value and each word of it, for "Bearer <token>"),
+// so that checkSecrets can drop it when the scan already reports that secret in the file.
+type literal struct {
+	secrets.Finding
+	values []string
+}
+
+func newLiteral(file, key, value string) literal {
+	fps := []string{secrets.Fingerprint(value)}
+	for _, w := range strings.Fields(value) {
+		fps = append(fps, secrets.Fingerprint(w))
+	}
+	return literal{secrets.LiteralFinding(file, key), fps}
 }
 
 // renderCheck validates rendered destinations and entries without reading installed files.
@@ -333,7 +349,10 @@ func renderCheck(a adapter.Adapter, items []content.Item, env adapter.Env) ([]st
 
 // checkSecrets scans every file below dir and reports the scan's findings and literals (from
 // mcpLiterals), both filtered by secrets-allow.
-func checkSecrets(dir string, literals []secrets.Finding) []CheckLine {
+func checkSecrets(dir string, literals []literal) []CheckLine {
+	// scanned holds, per file, the fingerprints of the secrets the scan found in its content,
+	// allowed or not: a literal finding for one of them would report it a second time.
+	scanned := map[string]map[string]bool{}
 	var out []CheckLine
 	add := func(status, check, path, detail, fix string) {
 		out = append(out, CheckLine{Status: status, Check: check, Detail: detail, Fix: fix, Path: path})
@@ -396,6 +415,12 @@ func checkSecrets(dir string, literals []secrets.Finding) []CheckLine {
 		}
 		files++
 		for _, f := range secrets.Scan(rel, data) {
+			if f.Line > 0 {
+				if scanned[rel] == nil {
+					scanned[rel] = map[string]bool{}
+				}
+				scanned[rel][f.Fingerprint] = true
+			}
 			if allow.Allows(f) {
 				continue
 			}
@@ -413,7 +438,11 @@ func checkSecrets(dir string, literals []secrets.Finding) []CheckLine {
 	if err != nil {
 		add("finding", "secrets", "", exit.OneLine(err, "; "), "")
 	}
-	for _, f := range literals {
+	for _, l := range literals {
+		if slices.ContainsFunc(l.values, func(fp string) bool { return scanned[l.Path][fp] }) {
+			continue // the scan reports this secret already, with its own fingerprint
+		}
+		f := l.Finding
 		if allow.Allows(f) {
 			continue
 		}

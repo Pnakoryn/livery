@@ -6,6 +6,15 @@ import (
 	"testing"
 )
 
+// literalKeys are the keys LiteralCredentials returns for server.
+func literalKeys(server string) []string {
+	var keys []string
+	for _, l := range LiteralCredentials(json.RawMessage(server)) {
+		keys = append(keys, l.Key)
+	}
+	return keys
+}
+
 func TestLiteralCredentials(t *testing.T) {
 	for s, want := range map[string][]string{
 		`{"command":"x","env":{"GITHUB_TOKEN":"${GITHUB_TOKEN}","AWS_REGION":"us-east-1"}}`: nil,
@@ -20,10 +29,27 @@ func TestLiteralCredentials(t *testing.T) {
 		`{"command":"x","env":{"GIT_AUTHOR_NAME":"bot","KEYBOARD":"us","AUTHORITY":"a"}}`:   nil,
 		`{"command":"x","env":{"SECRET":1},"headers":{"Token":null}}`:                       nil,
 		`[1]`: nil,
+		// #67: a number is a PIN where the key names a password or secret, a setting elsewhere.
+		`{"command":"x","env":{"ADMIN_PWD":"12345678","DB_PASSWORD":"0000","CLIENT_SECRET":"42","TOKEN_TTL":"3600","API_KEY_ID":"7"}}`: {"env.ADMIN_PWD", "env.CLIENT_SECRET", "env.DB_PASSWORD"},
+		`{"url":"https://user:1234@example.com/mcp"}`: {"url password"},
+		// #67: the url password follows the rule of the other fields.
+		`{"url":"https://user:@example.com/mcp"}`:         nil,
+		`{"url":"https://u:pre-${PASS}@example.com/mcp"}`: nil,
+		`{"url":"https://u:${PASS}@example.com/mcp"}`:     nil,
+		`{"url":"https://user@example.com/mcp"}`:          nil,
 	} {
-		if got := LiteralCredentials(json.RawMessage(s)); !slices.Equal(got, want) {
+		if got := literalKeys(s); !slices.Equal(got, want) {
 			t.Errorf("%s: got %q, want %q", s, got, want)
 		}
+	}
+}
+
+// The value comes back for comparing, as written in the server.
+func TestLiteralCredentialsValues(t *testing.T) {
+	got := LiteralCredentials(json.RawMessage(`{"url":"https://u:pw@h/?api_key=k%31","headers":{"Authorization":"Bearer t0k"}}`))
+	want := []Literal{{"headers.Authorization", "Bearer t0k"}, {"url password", "pw"}, {"url query parameter api_key", "k1"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

@@ -60,6 +60,34 @@ func TestCheckMCPLiteralsThatAreAllowed(t *testing.T) {
 	}
 }
 
+// A token the secret scan recognises is reported once, by the scan, also after a word such as
+// Bearer; its one secrets-allow line accepts it (#67).
+func TestCheckMCPLiteralKnownTokenReportedOnce(t *testing.T) {
+	t.Parallel()
+	for name, server := range map[string]string{
+		"env":    `{"command": "gh-mcp", "env": {"GITHUB_TOKEN": "` + fakeToken() + `"}}`,
+		"header": `{"url": "https://x.example", "headers": {"Authorization": "Bearer ` + fakeToken() + `"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := checkCopy(t)
+			writeFiles(t, dir, map[string]string{"base/mcp/gh.json": server})
+			code, out := runCheck(t, dir)
+			if code != 1 || strings.Count(out, "finding  secrets: base/mcp/gh.json") != 1 || !strings.Contains(out, "github-pat") {
+				t.Fatalf("exit %d, want 1 with one finding, the scan's:\n%s", code, out)
+			}
+			m := regexp.MustCompile(`add the line "(base/mcp/gh\.json [0-9a-f]{12})" to secrets-allow`).FindStringSubmatch(out)
+			if m == nil {
+				t.Fatalf("no secrets-allow line:\n%s", out)
+			}
+			writeFiles(t, dir, map[string]string{"secrets-allow": m[1] + "\n"})
+			if code, out := runCheck(t, dir); code != 0 {
+				t.Fatalf("exit %d, want 0 with the scan's one line:\n%s", code, out)
+			}
+		})
+	}
+}
+
 // The line the finding prints accepts it in secrets-allow, as for a scan finding.
 func TestCheckMCPLiteralAllowed(t *testing.T) {
 	t.Parallel()

@@ -270,6 +270,9 @@ func entropy(s string) float64 {
 	return h
 }
 
+// Fingerprint is the fingerprint a finding of the scan gives secret.
+func Fingerprint(secret string) string { return fingerprint(secret) }
+
 func fingerprint(secret string) string {
 	sum := sha256.Sum256([]byte(secret))
 	return hex.EncodeToString(sum[:])[:12]

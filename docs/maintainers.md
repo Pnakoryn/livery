@@ -292,11 +292,15 @@ ok       secrets: 13 files scanned
   - a password in the `url` (`https://user:pass@host`);
   - a `url` query parameter with such a name (`?api_key=...`).
 
-  A value that holds a `${NAME}` reference (`Bearer ${API_TOKEN}`), is empty, or is an integer,
-  `true` or `false` passes; so does every other key (`AWS_REGION`, `Accept`) and a `url` without
-  a password. The finding names the file and the key (`mcpServers.db.env.DB_PASSWORD`), never the
-  value, and is accepted by a `secrets-allow` line like any other; its fingerprint is derived
-  from the file and the key, so it stays valid when the value changes.
+  A value (the url password included) that holds a `${NAME}` reference (`Bearer ${API_TOKEN}`,
+  `https://u:${PASS}@host`), is empty, or is `true` or `false` passes. An integer passes too
+  (`TOKEN_TTL: "3600"`), except under a key that names a password or secret (`passw`, `pwd`,
+  `secret`), where it may be a PIN. Every other key (`AWS_REGION`, `Accept`) and a `url` without
+  a password pass. The finding names the file and the key (`mcpServers.db.env.DB_PASSWORD`), never
+  the value, and is accepted by a `secrets-allow` line like any other; its fingerprint is derived
+  from the file and the key, so it stays valid when the value changes. A credential the scan
+  above already reports (a known token format, also after `Bearer`) gets only the scan's finding,
+  so one `secrets-allow` line accepts it.
 - If the scan reports something that is not a secret, add one line `<path> <fingerprint>` to
   `secrets-allow` at the repository root (the path is relative to it and slash-separated; the
   fingerprint is the 12 characters the finding shows; `#` starts a comment line). A line that

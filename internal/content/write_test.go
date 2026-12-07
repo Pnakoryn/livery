@@ -139,10 +139,10 @@ func TestHeaderRefsMatchesCheck(t *testing.T) {
 	if err != nil || !slices.Equal(names, []string{"S_X_AUTH", "S_X_DB_PASSWORD"}) {
 		t.Fatalf("names %v, err %v", names, err)
 	}
-	if got := LiteralCredentials(in); !slices.Equal(got, []string{"headers.X-Auth", "headers.X-Db-Password"}) {
+	if got := literalKeys(string(in)); !slices.Equal(got, []string{"headers.X-Auth", "headers.X-Db-Password"}) {
 		t.Errorf("check reports %v before import", got)
 	}
-	if got := LiteralCredentials(out); got != nil {
+	if got := literalKeys(string(out)); got != nil {
 		t.Errorf("check reports %v after import: %s", got, out)
 	}
 }
