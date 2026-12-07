@@ -40,8 +40,8 @@ Two name rules apply. An MCP server name matches `^[A-Za-z0-9][A-Za-z0-9._-]*$` 
 teams match `^[a-z0-9][a-z0-9-]*$`.
 
 MCP servers keep their shape, but every `env` value is replaced by `${NAME}` (the name of the
-key). The value of a header named `Authorization`, `Proxy-Authorization` or `Cookie`, or whose
-name contains `key`, `token`, `secret` or `password` (any case), is replaced by
+key). The value of a header whose name `livery check` treats as a credential (`Authorization`,
+`Cookie`, `X-Api-Key`; the list is in [maintainers.md](maintainers.md#livery-check)) is replaced by
 `${<SERVER>_<HEADER>}` in upper case with every other character turned into `_` (server
 `github`, header `Authorization`: `${GITHUB_AUTHORIZATION}`); a leading `Bearer ` or `Basic `
 is kept, and a value that already holds a `${NAME}` reference is left as it is. Everything else

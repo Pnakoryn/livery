@@ -57,7 +57,8 @@ to no item: it is not installed, but `check` reports it the same way.
 - An MCP file describes one server and uses only these five keys: `command`, `args`, `env`, `url`,
   `headers`. Exactly one of `command` and `url` is required. Never write a secret into it; write
   `${VAR}` and each person sets the variable (livery prints a `note` for a variable that is not
-  set, see [developers.md](developers.md#variables-of-mcp-servers)).
+  set, see [developers.md](developers.md#variables-of-mcp-servers)). `livery check` reports a
+  credential written out in a server, see [livery check](#livery-check).
 
   ```json
   {"command": "github-mcp", "args": ["stdio"], "env": {"GITHUB_TOKEN": "${GITHUB_TOKEN}"}}
@@ -194,6 +195,23 @@ ok       secrets: 13 files scanned
   they do not make the check fail.
 - The secret scan uses the rule set of gitleaks 8.30.1 and catches common token formats, not every
   secret. A repository's CI may run gitleaks itself as well. The secret itself is never printed.
+- That rule set misses a credential with no known format, such as a long hex token after `Bearer`
+  or a free-form password. So `check` also reads every MCP server, in `mcp/<name>.json` and in
+  the `mcpServers` block of a Kiro agent file (`kiro/agents/<name>.json`; a Markdown agent is not
+  read), and reports a credential written out where a `${NAME}` reference belongs:
+  - an `env` key or header name that names a credential: `Authorization`,
+    `Proxy-Authorization`, `Cookie`, a name containing `token`, `secret`, `passw` or
+    `credential`, or a name with the word `key`, `apikey`, `auth` or `pwd` (any case; words are
+    separated by anything but a letter or digit, so `API_KEY` and `X-Auth-Token` count and
+    `KEYBOARD` and `GIT_AUTHOR_NAME` do not);
+  - a password in the `url` (`https://user:pass@host`);
+  - a `url` query parameter with such a name (`?api_key=...`).
+
+  A value that holds a `${NAME}` reference (`Bearer ${API_TOKEN}`), is empty, or is an integer,
+  `true` or `false` passes; so does every other key (`AWS_REGION`, `Accept`) and a `url` without
+  a password. The finding names the file and the key (`mcpServers.db.env.DB_PASSWORD`), never the
+  value, and is accepted by a `secrets-allow` line like any other; its fingerprint is derived
+  from the file and the key, so it stays valid when the value changes.
 - If the scan reports something that is not a secret, add one line `<path> <fingerprint>` to
   `secrets-allow` at the repository root (the path is relative to it and slash-separated; the
   fingerprint is the 12 characters the finding shows; `#` starts a comment line). A line that

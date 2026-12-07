@@ -31,6 +31,17 @@ type Finding struct {
 	Line        int
 	Rule        string
 	Fingerprint string
+	// Key is the place in a JSON file the finding is about (MCPLiteral only).
+	Key string
+}
+
+// MCPLiteral is the rule of a finding for a credential written out in an MCP server.
+const MCPLiteral = "mcp-literal"
+
+// LiteralFinding is an MCPLiteral finding at key of the file at path. Its fingerprint is derived
+// from the path and the key, so the value is neither printed nor hashed.
+func LiteralFinding(path, key string) Finding {
+	return Finding{Path: path, Rule: MCPLiteral, Key: key, Fingerprint: fingerprint(path + "\x00" + key)}
 }
 
 type rawAllowlist struct {
