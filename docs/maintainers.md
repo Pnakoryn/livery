@@ -77,7 +77,11 @@ to no item: it is not installed, but `check` reports it the same way.
     get it.
   - `defer_loading`: none of the harnesses livery installs for reads it.
 - `kiro/` holds native Kiro files in `steering/`, `agents/`, `hooks/` and `workflows/`; they are
-  copied to the same place below the Kiro folder. Other paths there are refused.
+  copied to the same place below the Kiro folder. Other paths there are refused. An MCP server
+  declared inside a Kiro agent file (its `mcpServers` block) reaches Kiro only. To give every
+  harness the server, ship it as `mcp/<name>.json` in the same layer as well. `livery check`
+  prints an `info  mcp servers:` line for an agent server that only Kiro gets while the bundle
+  supports another harness (see [bundle compatibility](#bundle-compatibility)).
 - `claude/` holds three things for Claude Code; other paths there are refused. Native files for
   opencode are not supported yet.
   - `agents/`: subagents, one Markdown file with frontmatter each, subfolders allowed. They are
