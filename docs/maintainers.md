@@ -19,6 +19,7 @@ base/
   skills/<name>/SKILL.md     # Agent Skills, with any files beside it
   instructions/<name>.md     # always-on or file-scoped guidance
   mcp/<name>.json            # one MCP server per file
+  prerequisites/<name>.json  # content developers get elsewhere; doctor checks it, nothing is installed
   kiro/                      # files only Kiro understands
   claude/agents/             # Claude Code subagents, copied as they are
   claude/hooks/              # scripts for Claude Code hooks, copied as they are
@@ -111,6 +112,54 @@ to no item: it is not installed, but `check` reports it the same way.
     same script, which then runs twice.
 - Teams: `teams/<team>/` has the same shape as `base/`. Developers choose them with `--team`; see
   [developers.md](developers.md#teams) for how layers combine and what a clash is.
+
+## Prerequisites
+
+A layer cannot hold a link (`livery check` reports one, and `setup` refuses it), so content that a
+developer's machine holds as a link into a separately cloned repository, such as a vendor's skill
+collection installed by its own installer, has no place in the shared repository as a link.
+Declare it as a prerequisite instead. livery never installs, changes or removes it; `livery
+doctor` tells each developer whether they have it.
+
+`teams/web/prerequisites/vendor-skills.json`:
+
+```json
+{
+  "path": "~/.kiro/skills/vendor-skills",
+  "upstream": "https://example.com/vendor/skills.git",
+  "commit": "4f1c2e9a0b7d3c6e8f5a2b1c0d9e8f7a6b5c4d3e"
+}
+```
+
+- `path` is where the content must be, a folder or a file: `~/<path>` below the home directory,
+  or a relative path below the project root (checked only by `livery doctor --project`; a
+  machine `doctor` says so as `info`). `~` is the home directory itself, also when a harness
+  folder is moved with `KIRO_HOME` or `CLAUDE_CONFIG_DIR`. It may be a link; livery reads
+  through it and never writes there.
+- `upstream` says where it comes from, in the words a developer needs: a git address, or the name
+  of the installer.
+- `commit` is optional: the full commit ID the git checkout holding `path` must be at.
+
+`livery doctor` (and `livery doctor --project`) checks each prerequisite of the installed release:
+
+```console
+ok       prerequisite vendor-skills: ~/.kiro/skills/vendor-skills is at 4f1c2e9a0b7d (from https://example.com/vendor/skills.git)
+finding  prerequisite vendor-skills: ~/.kiro/skills/vendor-skills is missing -> get it from https://example.com/vendor/skills.git at commit 4f1c2e9a… so that ~/.kiro/skills/vendor-skills exists, then run livery doctor
+finding  prerequisite vendor-skills: ~/.kiro/skills/vendor-skills is at 9b8a7c6d5e4f, the release expects 4f1c2e9a0b7d (from ...) -> git -C ... fetch, then ... checkout 4f1c2e9a…, then run livery doctor
+```
+
+- What `doctor` verifies: that `path` exists and, with `commit`, that the git checkout holding it
+  (for a file or a link, the one holding what it points to) is at that commit. A pinned `path`
+  that is not in a checkout of its own is a finding: a checkout that holds the home directory
+  or the project root (a dotfiles repository, the project itself) does not count. A missing,
+  unreadable or off-pin prerequisite makes `doctor` exit 1.
+- What it does not verify: the content itself (files changed in the checkout but not committed
+  pass), and nothing is fetched, so it cannot tell whether `upstream` has a newer commit.
+  `livery doctor --offline` does not check prerequisites.
+- `livery check` validates the file; `livery list` shows it; `setup` and `update` write nothing
+  for it.
+- Two teams may declare the same prerequisite (identical files). The same name with a different
+  `path`, `upstream` or `commit` in two teams is a clash, like any other item.
 
 ## Bundle compatibility
 

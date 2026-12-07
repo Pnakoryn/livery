@@ -170,6 +170,11 @@ command brought into the cache. Without that release in the cache (cache deleted
 `livery update` first. It writes nothing, takes no `--source` or `--channel`, and exits 0 also for
 `edited` items; `livery doctor` is the command that exits 1.
 
+An item of kind `prerequisite` is content your team needs that livery does not install: you get
+it yourself, from where the item says. `livery doctor` reports one that is missing, or not at
+the commit the release expects, as a finding with the command to fix it (see
+[maintainers](maintainers.md#prerequisites)).
+
 ## Your own changes
 
 - Files beside livery's are never touched. livery only replaces or removes files it recorded in

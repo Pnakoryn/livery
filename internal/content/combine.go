@@ -24,6 +24,16 @@ func identityOf(it Item) identity {
 	return id
 }
 
+// samePrerequisite reports whether its are all prerequisites that declare the same thing.
+func samePrerequisite(its []Item) bool {
+	for _, it := range its {
+		if it.Kind != PrerequisiteKind || it.Prerequisite != its[0].Prerequisite {
+			return false
+		}
+	}
+	return true
+}
+
 // level collects the items of one level by identity. An identity held twice is a clash unless
 // personal defines it too: then personal wins and both are recorded as overrides.
 func level(groups [][]Item, personal map[identity]Item) (items []Item, extra []Override, clashes []string) {
@@ -40,7 +50,8 @@ func level(groups [][]Item, personal map[identity]Item) (items []Item, extra []O
 	}
 	for _, id := range order {
 		its := by[id]
-		if len(its) == 1 {
+		if len(its) == 1 || samePrerequisite(its) {
+			// Teams may depend on the same prerequisite: it installs nothing, so it is kept once.
 			items = append(items, its[0])
 			continue
 		}

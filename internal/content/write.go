@@ -86,8 +86,8 @@ func LayerFiles(items []Item) ([]File, error) {
 				return nil, exit.Usagef("%s: a native item needs a harness and a name", describe(it))
 			}
 			switch {
-			case it.Harness == "skills" || it.Harness == "instructions" || it.Harness == "mcp" || strings.Contains(it.Harness, "/") || !localPath(it.Harness):
-				return nil, exit.Usagef("%s: %q is not a harness directory name (one path element, not skills, instructions or mcp)", describe(it), it.Harness)
+			case it.Harness == "skills" || it.Harness == "instructions" || it.Harness == "mcp" || it.Harness == PrerequisitesDir || strings.Contains(it.Harness, "/") || !localPath(it.Harness):
+				return nil, exit.Usagef("%s: %q is not a harness directory name (one path element, not skills, instructions, mcp or prerequisites)", describe(it), it.Harness)
 			case !localPath(it.Name):
 				return nil, exit.Usagef("%s: the name must be a relative path without . or .. elements; rename the file", describe(it))
 			case len(it.Files) != 1:

@@ -117,6 +117,18 @@ func runGitInput(dir string, stdin io.Reader, args ...string) (stdout, stderr st
 	return out.String(), errb.String(), err
 }
 
+// HeadCommit returns the full commit ID that the git checkout holding dir is at and the
+// checkout's top-level folder, or false when dir is not inside a git checkout (or it has no
+// commit). It only reads; there is no fetch.
+func HeadCommit(dir string) (commit, toplevel string, ok bool) {
+	out, _, err := runGit(dir, "rev-parse", "--show-toplevel", "--verify", "--quiet", "HEAD^{commit}")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if err != nil || len(lines) != 2 || lines[0] == "" || lines[1] == "" {
+		return "", "", false
+	}
+	return lines[1], lines[0], true
+}
+
 // WorktreeRoot finds the Git working tree containing dir, including linked worktrees.
 // It returns "" when Git cannot find a valid working tree.
 func WorktreeRoot(dir string) string {
