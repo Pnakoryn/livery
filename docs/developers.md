@@ -176,7 +176,11 @@ command brought into the cache. Without that release in the cache (cache deleted
   its lock; everything else in `~/.kiro`, `~/.claude` and `~/.config/opencode` is yours.
 - When a file livery wants to write already exists and livery did not put it there, livery leaves
   it and reports `kept, yours: <path> (the team's version is not installed; ...)`; the run still
-  exits 0. `livery doctor` shows these. Rename or remove your file, then run `livery update`.
+  exits 0. The run ends with `kept    N of your path(s) in the way, ...` so these are not lost in
+  a long run. `livery doctor` shows them too. Rename or remove your file, then run `livery update`.
+  A kept file can hold more than it seems: a Kiro agent file kept this way also means its MCP
+  servers are not installed. For a scripted or unattended install use `--strict`: it exits 1
+  and applies nothing while anything is kept, where a plain `setup` reports success.
 - Put your own skills, instructions and MCP servers in the personal layer,
   `~/.config/livery/personal/`. It has the same shape as `base/` in the shared repository (see
   [maintainers](maintainers.md#layout-of-the-shared-repository)) and is applied after the base and

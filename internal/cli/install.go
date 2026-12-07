@@ -197,6 +197,22 @@ func (c *change) report(command string, plan, strict bool, stdout io.Writer) err
 	return nil
 }
 
+// keptSummary is the line after "done" when the run kept files or entries of the user in the
+// shared setup's way, so a long run does not end on "done" alone; empty when it kept none.
+func keptSummary(r apply.Result) string {
+	n := 0
+	for _, a := range r.Actions {
+		if a.Op == apply.KeptYours {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("kept    %d of your path(s) in the way, so the shared version of each is not installed (the kept, yours lines above); to install them, rename or delete yours, then run %s",
+		n, r.UpdateCmd())
+}
+
 func writePlanningErrors(stdout io.Writer, errs []error) {
 	messages := make([]string, 0, len(errs))
 	for _, err := range errs {
@@ -254,6 +270,9 @@ func applyChange(c *change, stdout io.Writer, env adapter.Env, hint string) erro
 	}
 	if n := appliedCount(p.Result); n > 0 {
 		_, _ = fmt.Fprintf(stdout, "done    %d change(s) applied\n", n)
+	}
+	if line := keptSummary(p.Result); line != "" {
+		_, _ = fmt.Fprintln(stdout, line)
 	}
 	for _, a := range p.Result.Actions {
 		if a.Op == apply.MissingEntry {
