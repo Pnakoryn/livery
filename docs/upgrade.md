@@ -1,5 +1,32 @@
 # Livery upgrade notes
 
+## Upgrading to 0.5.0
+
+`livery check` is stricter, so a shared repository's CI that runs it can fail after the upgrade
+although nothing in the repository changed. Run the new binary's check on the repository first:
+
+```sh
+livery check "$BUNDLE_REPO"
+```
+
+- A credential written out in an MCP server is now a finding (`... is written out; a credential
+  there must be a ${NAME} reference`). It covers `mcp/<name>.json` and the `mcpServers` block of
+  a Kiro agent file: an `env` key or header named like a credential (`DB_PASSWORD`,
+  `Authorization`, `X-Api-Key`), a password in the `url`, and a `url` query parameter such as
+  `api_key`. A number under a password or secret key (`ADMIN_PWD: "1234"`) counts too. The
+  finding names the key, never the value. Replace the value with `${NAME}` and have each
+  developer set the variable. If it is not a secret, add the `secrets-allow` line the finding
+  prints. See [livery check](maintainers.md#livery-check) for the full rule.
+- `type`, `disabled` and `defer_loading` in a shared MCP server were already refused; the error
+  now says why.
+
+New `info` lines (an MCP server declared only in a Kiro agent file, a project install that does
+not apply the personal layer) and `note` lines never change the exit code.
+
+On developers' machines nothing installed changes: `setup` and `update` write the same files as
+0.4.0. `livery import` now turns a few more header values into variables (any header named like a
+credential above), so a newly imported server passes the stricter check.
+
 ## Upgrading from Git archive exports
 
 Livery now reads tracked Git objects directly for installs and `livery check --ref`.
