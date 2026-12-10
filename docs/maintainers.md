@@ -342,7 +342,10 @@ set and render it for every supported harness. A merge or render conflict is a f
 the owners.
 Teams that define the same item also produce an informational overlap line, so mutually exclusive
 teams can pass validation. Setup and update still accept explicit team selections and apply their
-usual conflict rules.
+usual conflict rules. The list constrains what `check` renders, not what can be installed: when a
+developer selects two or more teams that are none of the declared combinations, `setup` and
+`update` install them and print one `note` saying `check` has not checked them together. A
+repository that declares no combinations gets no such note.
 
 Older Livery versions reject the new manifest key. Upgrade the binaries used by developers and CI
 before publishing a bundle with this field.

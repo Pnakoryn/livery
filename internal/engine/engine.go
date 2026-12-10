@@ -518,6 +518,9 @@ func prepareSource(f *Fetcher, env adapter.Env, p *Prepared, old lock.Lock, vers
 	if m := MissingTeam(cfg.Source, cfg.Teams, found); m != "" {
 		return nil, nil, exit.Usagef("%s; fix teams in %s", m, paths.ConfigFile(env))
 	}
+	if n := undeclaredCombination(manifest.TeamCombinations, cfg.Teams); n != "" {
+		p.Notes = append(p.Notes, n)
+	}
 	base, err := loadDir(filepath.Join(dir, "base"), "base", "livery update")
 	if err != nil {
 		return nil, nil, err
@@ -531,6 +534,23 @@ func prepareSource(f *Fetcher, env adapter.Env, p *Prepared, old lock.Lock, vers
 		teams = append(teams, its)
 	}
 	return base, teams, nil
+}
+
+// undeclaredCombination is the note for a selection of two or more teams that is none of the
+// team_combinations the shared repository declares (in any order); empty when it is one, when
+// fewer than two teams are selected, or when the repository declares none.
+func undeclaredCombination(declared [][]string, teams []string) string {
+	if len(declared) == 0 || len(teams) < 2 {
+		return ""
+	}
+	sel := slices.Sorted(slices.Values(teams))
+	for _, c := range declared {
+		if slices.Equal(slices.Sorted(slices.Values(c)), sel) {
+			return ""
+		}
+	}
+	return fmt.Sprintf("teams %s are not one of the team_combinations in livery.json, so livery check has not checked them together; it installs as usual, and the maintainers can add [%s] to team_combinations",
+		strings.Join(teams, ", "), strings.Join(sel, ", "))
 }
 
 // TeamItems are the items of one team folder of a source.
