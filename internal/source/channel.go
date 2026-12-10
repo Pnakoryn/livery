@@ -2,6 +2,7 @@
 package source
 
 import (
+	"fmt"
 	"regexp"
 	"sort"
 	"strconv"
@@ -12,6 +13,43 @@ var releaseTagRe = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1
 
 // ValidReleaseTag reports whether s is an exact release tag.
 func ValidReleaseTag(s string) bool { return releaseTagRe.MatchString(s) }
+
+// versionLikeRe matches a string that starts like a version: v1.2.3 or 1.2.3, maybe more after.
+var versionLikeRe = regexp.MustCompile(`^v?([0-9]+)\.([0-9]+)\.([0-9]+)`)
+
+// NotRelease says why tag, which looks like a version, is not a release tag (exactly vX.Y.Z,
+// no leading zeros), and names the release tag it would be; empty when tag is a release tag
+// or does not look like a version. A pre-release such as v1.2.0-rc1 is never a release:
+// a channel and a lock name an exact, finished release.
+func NotRelease(tag string) string {
+	m := versionLikeRe.FindStringSubmatch(tag)
+	if m == nil || ValidReleaseTag(tag) {
+		return ""
+	}
+	var why string
+	switch {
+	case len(m[0]) < len(tag):
+		why = "has a pre-release or build suffix"
+	case !strings.HasPrefix(tag, "v"):
+		why = "has no leading v"
+	default:
+		why = "has a leading zero"
+	}
+	var v [3]int
+	for i := range v {
+		v[i], _ = strconv.Atoi(m[i+1]) // digits only, by the pattern
+	}
+	return fmt.Sprintf("%s %s, and livery installs only exact release tags such as v%d.%d.%d", tag, why, v[0], v[1], v[2])
+}
+
+// InvalidChannel is the reason channel is not valid, with what to use instead.
+func InvalidChannel(channel string) string {
+	msg := "use stable, next, or a release tag such as v1.2.0"
+	if why := NotRelease(channel); why != "" {
+		msg = why + "; to install it, tag that commit as a release, or use --channel next for the newest commit"
+	}
+	return msg
+}
 
 // ValidChannel reports whether s is a valid channel name: "stable", "next", or
 // an exact release tag vM.m.p where each component is a decimal number without
