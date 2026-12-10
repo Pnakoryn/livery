@@ -115,15 +115,23 @@ func TestDoctorEdited(t *testing.T) {
 	}
 }
 
-func TestDoctorDeletedFileIsPending(t *testing.T) {
+// A deleted owned file is a finding naming it on a machine too (#83), as in a project and with
+// --offline; the pending update that restores it is still reported for callers that parse it.
+func TestDoctorDeletedFileIsFinding(t *testing.T) {
 	t.Parallel()
 	_, env := installed(t, "v0.1.0")
+	if code, out, _ := runDoctor(t, env); code != 0 || strings.Contains(out, "finding") {
+		t.Fatalf("healthy install: exit %d, want 0 and no finding: %s", code, out)
+	}
 	if err := os.Remove(filepath.Join(env.Home, ".kiro/steering/go.md")); err != nil {
 		t.Fatal(err)
 	}
 	code, out, _ := runDoctor(t, env)
-	if code != 0 || !strings.Contains(out, "info     update: changes pending -> livery update") {
-		t.Errorf("%d %s", code, out)
+	if code != 1 || !strings.Contains(out, "finding  missing: ~/.kiro/steering/go.md -> livery update\n") {
+		t.Errorf("exit %d, want 1 and a missing finding naming the file: %s", code, out)
+	}
+	if !strings.Contains(out, "info     update: changes pending -> livery update") {
+		t.Errorf("the pending-update line must survive: %s", out)
 	}
 }
 
