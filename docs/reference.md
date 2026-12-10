@@ -40,7 +40,10 @@ Machine verification compares the saved source, channel, optional `expectCommit`
 selection, and ordered team list with the machine lock. It checks owned file contents, owned
 settings fields, and list elements, including hooks. Use the same harness-home environment
 variables as during installation. A harness directory may be a symlink, as during setup.
-Machine locks leave executable modes unverified.
+It also checks the executable bit of each owned file (on a machine, whether any execute bit is
+set; in a project, the owner bit git records): a changed bit is a finding. A machine lock
+written by livery 0.5.0 or older records no modes; doctor reports them as unverified until
+`livery update` records them.
 
 If machine verification finds drift, back up your edits before restoring files or settings.
 Keep edits you want to carry forward in the personal layer. When the source is available,
@@ -74,7 +77,7 @@ use and [maintainers.md](maintainers.md) for `check`.
 
 Use `livery setup --strict` or `livery update --strict` for coordinated installs. Preflight
 reports conflicting destinations, missing owned files and map entries, missing or modified
-owned list elements, changed project executable bits, and local edits that would be kept.
+owned list elements, changed executable bits, and local edits that would be kept.
 It exits 1 on findings before writing installed files, shared settings, config, or the lock.
 Strict preflight accepts owned content that already matches the incoming release, even if
 `livery doctor --project --offline` reports it as modified against the previous lock.

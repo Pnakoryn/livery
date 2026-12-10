@@ -45,7 +45,11 @@ func TestJourneyMachineOffline(t *testing.T) {
 	args := []string{"doctor", "--offline"}
 	beforeHome, beforeCustom, beforeDotfiles := walk(t, j.home), walk(t, customRoot), walk(t, dotfiles)
 	out, _ = j.expect(0, args...)
-	j.has(out, "saved machine selections match the lock", "owned content matches the lock", "executable mode")
+	// A machine lock records the executable bit of every owned file (#84).
+	j.has(out, "saved machine selections match the lock", "owned content matches the lock; recorded executable bits match")
+	if strings.Contains(out, "verification limit") {
+		t.Fatalf("a lock written by this livery has a mode verification limit:\n%s", out)
+	}
 	sameWalk(t, "offline doctor and home", beforeHome, walk(t, j.home))
 	sameWalk(t, "offline doctor and custom root", beforeCustom, walk(t, customRoot))
 	sameWalk(t, "offline doctor and dotfiles", beforeDotfiles, walk(t, dotfiles))
@@ -71,6 +75,29 @@ func TestJourneyMachineOffline(t *testing.T) {
 	j.has(out, "~/.kiro/skills/review/SKILL.md: symbolic link")
 	remove(skill)
 	writeFile(t, skill, goodSkill)
+
+	// The executable bit of an owned file: cleared on the helper, set on a plain file.
+	for path, mode := range map[string]os.FileMode{
+		j.path(".kiro/skills/review/scripts/check.sh"): 0o644,
+		skill: 0o755,
+	} {
+		before, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+		out, _ = j.expect(1, args...)
+		rel := "~/" + strings.TrimPrefix(path, j.home+"/")
+		j.has(out, rel+": executable bit modified")
+		if strings.Contains(out, rel+": content modified") {
+			t.Fatalf("a mode change reported as a content change:\n%s", out)
+		}
+		if err := os.Chmod(path, before.Mode().Perm()); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	statePath := filepath.Join(customRoot, ".claude.json")
 	var state struct {
@@ -170,4 +197,35 @@ func TestJourneyMachineOffline(t *testing.T) {
 	writeFile(t, lockPath, goodLock)
 	writeFile(t, cfgPath, goodConfig)
 	j.expect(0, args...)
+}
+
+// A machine lock from before mode recording (0.5.0 and older) reads, reports its modes as
+// unverified with the command that records them, and livery update records them (#84).
+func TestJourneyMachineLockWithoutModes(t *testing.T) {
+	j := newJourney(t)
+	j.expect(0, "setup", "--source", j.src, "--harness", "kiro")
+	lockPath := j.path(".config/livery/lock.json")
+	var lock map[string]any
+	if err := json.Unmarshal([]byte(readFile(t, lockPath)), &lock); err != nil {
+		t.Fatal(err)
+	}
+	if lock["executable"] == nil {
+		t.Fatal("a machine install should record executable modes")
+	}
+	delete(lock, "executable")
+	lock["schema"] = 2
+	data, err := json.Marshal(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, lockPath, string(data))
+
+	out, _ := j.expect(0, "doctor", "--offline")
+	j.has(out, "info     verification limit:", "their modes are unverified -> run livery update to record them")
+	j.expect(0, "update")
+	out, _ = j.expect(0, "doctor", "--offline")
+	j.has(out, "recorded executable bits match")
+	if strings.Contains(out, "verification limit") {
+		t.Fatalf("update did not record the modes:\n%s", out)
+	}
 }

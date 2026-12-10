@@ -99,10 +99,12 @@ func computeFiles(wanted map[string]adapter.File, order []string, old lock.Lock,
 	owned := map[string]recordedFile{}
 	for p, sum := range old.Files {
 		executable, known := old.Executable[p]
-		owned[scope.Load(p)] = recordedFile{sum, executable, scope.Project != "" && known}
+		owned[scope.Load(p)] = recordedFile{sum, executable, known}
 	}
 
-	if scope.Project != "" && len(wanted) > 0 {
+	// Both scopes record the executable bit of every owned file (a machine lock written by
+	// livery 0.5.0 or older has none: the next run that writes the lock records them).
+	if len(wanted) > 0 {
 		res.Lock.Executable = map[string]bool{}
 	}
 	var actions []Action
@@ -185,10 +187,10 @@ func computeFiles(wanted map[string]adapter.File, order []string, old lock.Lock,
 }
 
 func (r *Result) checkMode(path string, present bool, mode fs.FileMode) {
-	if r.strictRetry == "" || !present || r.Project == "" {
+	if r.strictRetry == "" || !present {
 		return
 	}
-	if recorded, ok := r.Old.Executable[key(r.Scope(), path)]; ok && recorded != isExecutable(mode, true) {
+	if recorded, ok := r.Old.Executable[key(r.Scope(), path)]; ok && recorded != isExecutable(mode, r.Project != "") {
 		r.drift = append(r.drift, Action{Op: ModeDrift, Path: path})
 	}
 }
