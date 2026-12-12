@@ -75,6 +75,8 @@ func Check(env adapter.Env, dir, version string) []CheckLine {
 	}
 	var teams []team
 	byName := map[string][]content.Item{}
+	teamDirs := map[string]bool{} // every team folder, loaded or not
+
 	if entries, err := os.ReadDir(filepath.Join(dir, "teams")); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			add("finding", "layer teams", exit.OneLine(err, "; "), "fix the permissions of teams/ or remove it")
@@ -84,6 +86,7 @@ func Check(env adapter.Env, dir, version string) []CheckLine {
 			if !e.IsDir() {
 				continue
 			}
+			teamDirs[e.Name()] = true
 			if !content.ValidName(e.Name()) {
 				add("finding", "layer team:"+e.Name(), "teams/"+e.Name()+" is not a valid team name", "rename it to lowercase letters, digits and dashes, starting with a letter or digit")
 				continue
@@ -138,7 +141,7 @@ func Check(env adapter.Env, dir, version string) []CheckLine {
 		items   []content.Item
 	}
 	var scenarios []scenario
-	merge := func(context string, layers [][]content.Item) bool {
+	merge := func(context string, base []content.Item, layers [][]content.Item) bool {
 		items, _, err := content.Combine(base, layers, nil, false)
 		if err != nil {
 			add("finding", "combine", context+": "+exit.OneLine(err, "; "), "fix the bundle and run livery check")
@@ -147,15 +150,12 @@ func Check(env adapter.Env, dir, version string) []CheckLine {
 		scenarios = append(scenarios, scenario{context, items})
 		return true
 	}
-	if baseOK {
-		scenarios = append(scenarios, scenario{items: base})
+	type combination struct {
+		names  []string
+		layers [][]content.Item
 	}
-	for _, t := range teams {
-		merge("with team "+t.name, [][]content.Item{t.items})
-	}
-	combinations := 0
+	var combos []combination
 	for _, names := range manifest.TeamCombinations {
-		context := "with team combination " + strings.Join(names, ", ")
 		var layers [][]content.Item
 		for _, name := range names {
 			items, ok := byName[name]
@@ -166,8 +166,62 @@ func Check(env adapter.Env, dir, version string) []CheckLine {
 			}
 			layers = append(layers, items)
 		}
-		if baseOK && len(layers) == len(names) && merge(context, layers) {
-			combinations++
+		if len(layers) == len(names) {
+			combos = append(combos, combination{names, layers})
+		}
+	}
+	ls := manifest.LayerScopes
+	for _, name := range ls.ScopeNames() {
+		if !teamDirs[name] {
+			add("finding", "manifest", fmt.Sprintf("livery.json: layer_scopes lists team %q, which is not in teams/", name),
+				"fix teams/"+name+" or edit livery.json, then run livery check")
+		}
+	}
+	// With layer_scopes, each scope renders only the layers that install there; without it, one
+	// pass renders everything ("" is in every layer's scope).
+	scopes := []string{""}
+	if ls.Declared() {
+		scopes = nil
+		for _, s := range []string{machineScope, projectScope} {
+			// Only known scopes: a supported_scopes with a typo is already a manifest finding.
+			if manifest.SupportedScopes == nil || slices.Contains(manifest.SupportedScopes, s) {
+				scopes = append(scopes, s)
+			}
+		}
+	}
+	combinations := 0
+	together := make([]bool, len(combos))
+	for _, scope := range scopes {
+		in := func(team string) bool { return scope == "" || ls.InScope(team, scope) }
+		prefix := ""
+		if scope != "" {
+			prefix = "in " + scope + " scope, "
+		}
+		var scopeBase []content.Item
+		if in("") {
+			scopeBase = base
+			if baseOK {
+				scenarios = append(scenarios, scenario{context: strings.TrimSuffix(prefix, ", "), items: base})
+			}
+		}
+		for _, t := range teams {
+			if in(t.name) {
+				merge(prefix+"with team "+t.name, scopeBase, [][]content.Item{t.items})
+			}
+		}
+		for i, c := range combos {
+			if !slices.ContainsFunc(c.names, func(n string) bool { return !in(n) }) {
+				together[i] = true
+				if baseOK && merge(prefix+"with team combination "+strings.Join(c.names, ", "), scopeBase, c.layers) {
+					combinations++
+				}
+			}
+		}
+	}
+	for i, c := range combos {
+		if !together[i] {
+			add("finding", "manifest", fmt.Sprintf("livery.json: team_combinations entry [%s] is never installed together: layer_scopes puts its teams in different scopes", strings.Join(c.names, ", ")),
+				"remove the entry or change layer_scopes, then run livery check")
 		}
 	}
 	for _, a := range Adapters() {

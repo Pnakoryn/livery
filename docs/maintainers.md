@@ -228,6 +228,28 @@ A manifest can declare a minimum Livery release and restrict its install targets
   with no release tag behind it (`0.0.0-dev`, a bare commit, a Go pseudo-version) cannot satisfy a
   declared minimum; the error says so and how to build from a tag.
 - `supported_scopes` lists `machine` (the default install scope) and/or `project` (`--project`).
+- `layer_scopes` limits a layer to one scope. Without it, `base/` and every team install in both
+  scopes, so a project install also commits a copy of `base/` that the machine install already
+  has. `base` and the teams are listed apart (a team may be named `base`); a layer that is not
+  listed installs in every supported scope:
+
+  ```json
+  {
+    "schema": 1,
+    "supported_scopes": ["machine", "project"],
+    "layer_scopes": {"base": ["machine"], "teams": {"web-app": ["project"]}}
+  }
+  ```
+
+  Here a machine install gets `base/` and the teams not limited to projects; a project install
+  gets only its selected teams. Selecting a team at the other scope is refused with exit 2
+  (`--team: team "web-app" installs only in a project`), and so is an update whose saved
+  teams a new release moved to the other scope. A project install that would get no layer at all
+  (base kept to machines and no team selected) is refused too. Each scope's list must be within
+  `supported_scopes`, and `livery check` renders each scope with only the layers that install
+  there: clashes are checked within a scope, and a `team_combinations` entry whose teams never
+  share a scope is a finding. A layer listed for both scopes is installed twice by design, once
+  per scope; the scopes stay independent (see [developers.md](developers.md#machine-and-project)).
 - `supported_harnesses` lists harness names accepted by `livery setup --harness`. Every selected
   harness must be in the list. Setup uses its usual selection rules, so pass `--harness` explicitly
   if automatic discovery selects an unsupported harness.

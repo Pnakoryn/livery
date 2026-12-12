@@ -62,6 +62,7 @@ type Manifest struct {
 	SupportedScopes    []string
 	SupportedHarnesses []string
 	TeamCombinations   [][]string
+	LayerScopes        LayerScopes
 }
 
 // MCPNameRule is the rule for the name of an MCP server, as shown in messages.
@@ -398,6 +399,13 @@ func ReadManifest(fsys fs.FS) (Manifest, error) {
 			target = &m.SupportedHarnesses
 		case "team_combinations":
 			target = &m.TeamCombinations
+		case "layer_scopes":
+			ls, err := parseLayerScopes(value)
+			if err != nil {
+				return Manifest{}, err
+			}
+			m.LayerScopes = ls
+			continue
 		default:
 			return Manifest{}, exit.Usagef("livery.json: unknown key %q; fix the file, then run livery check DIR", key)
 		}
