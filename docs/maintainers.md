@@ -260,6 +260,14 @@ stops. Developers follow a **channel**:
 | `next` | the newest commit on the default branch |
 | `vX.Y.Z` | exactly that release |
 
+A release tag is exactly `vX.Y.Z`. A pre-release or build tag (`v1.2.0-rc1`, `v1.2.0+build`), a
+tag without the `v` and one with a leading zero are not releases: `stable` skips them, and they
+are refused as a channel with a message that names the tag and why. A lock names a finished,
+fixed release, so there is no release-candidate channel. To let a few colleagues try a
+candidate, have them use `next` before you tag, or tag the candidate commit `vX.Y.Z` in a
+disposable mirror (see the release candidate checks below). This is stricter than livery's own
+version, where a build after a tag counts as that release (see `min_livery` above).
+
 Run the [release candidate checks](#release-candidate-ci) before you publish the tag.
 
 ## livery check

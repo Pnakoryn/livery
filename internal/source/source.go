@@ -289,7 +289,7 @@ func Resolve(cacheDir, source, channel, retry string) (Resolved, error) {
 		return Resolved{}, CredentialsError("", setup)
 	}
 	if !ValidChannel(channel) {
-		return Resolved{}, exit.Usagef("channel %q is not valid; use stable, next, or an exact release tag like v1.2.3", channel)
+		return Resolved{}, exit.Usagef("channel %q is not valid; %s", channel, InvalidChannel(channel))
 	}
 	if strings.HasPrefix(source, "-") {
 		return Resolved{}, exit.Usagef("source %q starts with '-' and would be read as a git option; give a URL or a path (use ./%s for a local directory)", source, source)
@@ -341,7 +341,8 @@ func Resolve(cacheDir, source, channel, retry string) (Resolved, error) {
 	if err != nil {
 		return Resolved{}, exit.Environmentf("cannot list tags of %s: %s; remove the cache directory %s, then run %s", source, gitReason(se), repo, retry)
 	}
-	releases := ReleaseTags(strings.Fields(so))
+	tags := strings.Fields(so)
+	releases := ReleaseTags(tags)
 	res := Resolved{Source: source, Channel: channel}
 	if len(releases) > 0 {
 		res.Newest = releases[0]
@@ -350,7 +351,13 @@ func Resolve(cacheDir, source, channel, retry string) (Resolved, error) {
 	switch channel {
 	case "stable":
 		if res.Newest == "" {
-			return Resolved{}, exit.Findingf("%s: has no release yet (no vX.Y.Z tag); use the newest commit with livery setup --channel next, or tag a release in the shared repository", source)
+			skipped := ""
+			for _, t := range tags {
+				if why := NotRelease(t); why != "" {
+					skipped += "; " + why
+				}
+			}
+			return Resolved{}, exit.Findingf("%s: has no release yet (no vX.Y.Z tag%s); use the newest commit with livery setup --channel next, or tag a release in the shared repository", source, skipped)
 		}
 		res.Tag = res.Newest
 		ref = "refs/tags/" + res.Tag

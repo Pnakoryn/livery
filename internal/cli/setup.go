@@ -444,7 +444,7 @@ func orList(names []string) string {
 // what is allowed; config keys are config.Validate's business.
 func checkSetupFlags(channel string, teams, harnesses *listFlag) error {
 	if channel != "" && !source.ValidChannel(channel) {
-		return exit.Usagef("setup: --channel %s: use stable, next, or a release tag such as v1.2.0", channel)
+		return exit.Usagef("setup: --channel %s: %s", channel, source.InvalidChannel(channel))
 	}
 	names := engine.Names()
 	for i, h := range harnesses.values {
