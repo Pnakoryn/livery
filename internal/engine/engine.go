@@ -301,12 +301,45 @@ func Teams(f *Fetcher, env adapter.Env, cfg config.Config, old lock.Lock) ([]str
 
 // SetupChoices checks bundle compatibility and returns the teams and supported harnesses.
 // A nil harness list means the bundle supports every adapter.
-func SetupChoices(f *Fetcher, env adapter.Env, cfg config.Config, old lock.Lock, version string) (teams, supported []string, err error) {
-	manifest, teams, err := sourceTeams(f, env, cfg, old)
+//
+// teams holds only the teams that install in env's scope (layer_scopes); outOfScope returns the
+// message for a selection that names a team limited to the other scope, or "".
+func SetupChoices(f *Fetcher, env adapter.Env, cfg config.Config, old lock.Lock, version string) (teams, supported []string, outOfScope func([]string) string, err error) {
+	manifest, all, err := sourceTeams(f, env, cfg, old)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return teams, manifest.SupportedHarnesses, checkInstallCompatibility(f, manifest, env, cfg.Harnesses, version)
+	for _, t := range all {
+		if manifest.LayerScopes.InScope(t, scopeOf(env)) {
+			teams = append(teams, t)
+		}
+	}
+	outOfScope = func(selected []string) string { return teamScopeError(manifest.LayerScopes, env, selected) }
+	return teams, manifest.SupportedHarnesses, outOfScope, checkInstallCompatibility(f, manifest, env, cfg.Harnesses, version)
+}
+
+// scopeOf is the scope env installs in.
+func scopeOf(env adapter.Env) string {
+	if env.Project != "" {
+		return projectScope
+	}
+	return machineScope
+}
+
+// teamScopeError names the first of teams that layer_scopes limits to the other scope and says
+// where it installs; "" when every team installs in env's scope.
+func teamScopeError(ls content.LayerScopes, env adapter.Env, teams []string) string {
+	for _, t := range teams {
+		if ls.InScope(t, scopeOf(env)) {
+			continue
+		}
+		// --team replaces the saved list, so the hint asks for every team, not this one alone.
+		if ls.Only(t) == projectScope {
+			return fmt.Sprintf("team %q installs only in a project (layer_scopes in livery.json); leave it out here, and in the project run livery setup --project with a --team for every team it should have, %s included", t, t)
+		}
+		return fmt.Sprintf("team %q installs only on a machine (layer_scopes in livery.json); leave it out here, and run livery setup without --project, with a --team for every team the machine should have, %s included", t, t)
+	}
+	return ""
 }
 
 func sourceTeams(f *Fetcher, env adapter.Env, cfg config.Config, old lock.Lock) (content.Manifest, []string, error) {
@@ -457,7 +490,11 @@ func PrepareInstalled(env adapter.Env, version string, old lock.Lock) (Prepared,
 		return p, err
 	}
 	defer cleanup()
-	base, err := loadDir(filepath.Join(dir, "base"), "base", "livery update")
+	manifest, err := content.ReadManifest(os.DirFS(dir))
+	if err != nil {
+		return p, err
+	}
+	base, err := loadScopedBase(dir, manifest.LayerScopes, env)
 	if err != nil {
 		return p, err
 	}
@@ -477,6 +514,15 @@ func PrepareInstalled(env adapter.Env, version string, old lock.Lock) (Prepared,
 		Teams: old.Teams, Harnesses: old.Harnesses}
 	p.Result, err = apply.Compute(plans, old, meta, lock.ScopeOf(env), "", false)
 	return p, err
+}
+
+// loadScopedBase loads base/ of the exported source dir, or nothing when layer_scopes keeps
+// base out of env's scope.
+func loadScopedBase(dir string, ls content.LayerScopes, env adapter.Env) ([]content.Item, error) {
+	if !ls.InScope("", scopeOf(env)) {
+		return nil, nil
+	}
+	return loadDir(filepath.Join(dir, "base"), "base", "livery update")
 }
 
 // MissingTeam returns "" when every team of wanted is in found, the teams of the source src;
@@ -515,6 +561,9 @@ func prepareSource(f *Fetcher, env adapter.Env, p *Prepared, old lock.Lock, vers
 		return nil, nil, err
 	}
 	p.Teams = found
+	if m := teamScopeError(manifest.LayerScopes, env, cfg.Teams); m != "" {
+		return nil, nil, exit.Usagef("%s; fix teams in %s", m, paths.ConfigFile(env))
+	}
 	if m := MissingTeam(cfg.Source, cfg.Teams, found); m != "" {
 		return nil, nil, exit.Usagef("%s; fix teams in %s", m, paths.ConfigFile(env))
 	}
@@ -524,6 +573,17 @@ func prepareSource(f *Fetcher, env adapter.Env, p *Prepared, old lock.Lock, vers
 	base, err := loadDir(filepath.Join(dir, "base"), "base", "livery update")
 	if err != nil {
 		return nil, nil, err
+	}
+	if !manifest.LayerScopes.InScope("", scopeOf(env)) {
+		base = nil // layer_scopes keeps base out of this scope
+	}
+	if !manifest.LayerScopes.InScope("", scopeOf(env)) && len(cfg.Teams) == 0 {
+		where := "on a machine"
+		if manifest.LayerScopes.Only("") == projectScope {
+			where = "in a project"
+		}
+		return nil, nil, exit.Usagef("layer_scopes in livery.json installs base only %s and no team is selected, so this %s install would write nothing; choose a team: livery setup%s --team <team>",
+			where, scopeOf(env), apply.ProjectArg(env.Project))
 	}
 	var teams [][]content.Item
 	for _, t := range cfg.Teams {
@@ -581,14 +641,18 @@ func Catalog(env adapter.Env, address, channel, retry string) (SourceCatalog, er
 		return c, err
 	}
 	defer cleanup()
-	_, teams, err := inspectSource(dir)
+	manifest, teams, err := inspectSource(dir)
 	if err != nil {
 		return c, err
 	}
-	if c.Base, err = loadDir(filepath.Join(dir, "base"), "base", "livery update"); err != nil {
+	// Only what env's scope can install (layer_scopes).
+	if c.Base, err = loadScopedBase(dir, manifest.LayerScopes, env); err != nil {
 		return c, err
 	}
 	for _, t := range teams {
+		if !manifest.LayerScopes.InScope(t, scopeOf(env)) {
+			continue
+		}
 		its, err := loadDir(filepath.Join(dir, "teams", t), "team:"+t, "livery update")
 		if err != nil {
 			return c, err

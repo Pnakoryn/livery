@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,8 +14,8 @@ import (
 )
 
 const (
-	machineScope = "machine"
-	projectScope = "project"
+	machineScope = content.MachineScope
+	projectScope = content.ProjectScope
 )
 
 func releaseTag(version string) string {
@@ -29,6 +30,19 @@ func validateCompatibility(m content.Manifest) error {
 	}
 	if err := validateSupportList("supported_scopes", m.SupportedScopes, []string{machineScope, projectScope}); err != nil {
 		return err
+	}
+	if m.SupportedScopes != nil {
+		layers := map[string][]string{"base": m.LayerScopes.Base}
+		for _, t := range m.LayerScopes.ScopeNames() {
+			layers["teams."+t] = m.LayerScopes.Teams[t]
+		}
+		for _, name := range slices.Sorted(maps.Keys(layers)) {
+			for _, s := range layers[name] {
+				if !slices.Contains(m.SupportedScopes, s) {
+					return exit.Usagef("livery.json: layer_scopes %s lists %s, which supported_scopes does not; add it there or remove it from the layer, then run livery check DIR", name, s)
+				}
+			}
+		}
 	}
 	return validateSupportList("supported_harnesses", m.SupportedHarnesses, Names())
 }

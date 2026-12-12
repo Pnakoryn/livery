@@ -212,7 +212,7 @@ func (s *setupRun) resolveConfig() (config.Config, error) {
 		return cfg, err
 	}
 	s.fetcher = &engine.Fetcher{Retry: setup}
-	teams, supported, err := engine.SetupChoices(s.fetcher, s.env, cfg, old, version())
+	teams, supported, outOfScope, err := engine.SetupChoices(s.fetcher, s.env, cfg, old, version())
 	if err != nil {
 		return cfg, err
 	}
@@ -224,6 +224,12 @@ func (s *setupRun) resolveConfig() (config.Config, error) {
 	}
 	if err := cfg.Validate(s.path, engine.Names(), setup); err != nil {
 		return cfg, err
+	}
+	if m := outOfScope(cfg.Teams); m != "" {
+		if s.teams.set {
+			return cfg, exit.Usagef("setup: --team: %s", m)
+		}
+		return cfg, exit.Usagef("setup: %s; the team comes from %s, so pass --team to choose the teams again", m, s.path)
 	}
 	if m := engine.MissingTeam(cfg.Source, cfg.Teams, teams); m != "" {
 		return cfg, exit.Usagef("setup: %s", m)
