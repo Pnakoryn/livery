@@ -56,8 +56,9 @@ type Lock struct {
 	Teams     []string          `json:"teams"`
 	Harnesses []string          `json:"harnesses"`
 	Files     map[string]string `json:"files"`
-	// Executable records the executable bit for project files. A missing entry means
-	// the lock predates mode tracking for that file.
+	// Executable records the executable bit of owned files: git's owner bit in a project,
+	// any execute bit on a machine. A missing entry means the lock predates mode tracking
+	// for that file (project locks before schema 3, machine locks of livery 0.5.0 and older).
 	Executable map[string]bool `json:"executable,omitempty"`
 	Merged     []Merged        `json:"merged,omitempty"`
 }

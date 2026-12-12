@@ -104,7 +104,9 @@ func doctorOffline(stdout io.Writer, env adapter.Env) error {
 	if project {
 		reportProjectModeCoverage(&r, path, unknownModes)
 	} else if unknownModes > 0 {
-		r.line("info", "verification limit", fmt.Sprintf("%s has no executable mode for %d owned file(s); their modes are unverified", path, unknownModes), "")
+		// A machine lock of livery 0.5.0 or older records no modes; the next update records them.
+		r.line("info", "verification limit", fmt.Sprintf("%s has no executable mode for %d owned file(s); their modes are unverified", path, unknownModes),
+			"run livery update to record them")
 	}
 	if len(findings) == 0 {
 		detail := "owned content matches the lock"

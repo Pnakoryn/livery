@@ -58,6 +58,7 @@ func TestExecutePartialRemoveAndEntries(t *testing.T) {
 	want := first.Lock
 	want.Partial = true
 	want.Files = map[string]string{"~/.h/c.md": lock.Sum([]byte("c\n"))}
+	want.Executable = map[string]bool{"~/.h/c.md": false} // machine locks record modes too (#84)
 	want.Merged = []lock.Merged{{Path: "~/.h/b.json", Key: "servers", Entries: map[string]string{"y": mustSum(t, `{"cmd":"y"}`)}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("lock %+v, want %+v", got, want)
