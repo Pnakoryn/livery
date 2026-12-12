@@ -333,8 +333,10 @@ func (d *doctorRun) enclosing(top string) bool {
 	return false
 }
 
-// checkMissing reports deferred list entries in either scope and other missing content in
-// projects. It returns whether an owned list entry is blocking reconciliation.
+// checkMissing reports deferred list entries and other missing owned content, in either scope
+// (a deleted owned file is damage to the install, as doctor --offline says too; the update
+// that restores it is still shown by checkUpdate). It returns whether an owned list entry is
+// blocking reconciliation.
 func (d *doctorRun) checkMissing(p engine.Prepared) bool {
 	missingEntries := false
 	for _, a := range p.Result.Actions {
@@ -345,8 +347,8 @@ func (d *doctorRun) checkMissing(p engine.Prepared) bool {
 				retry += " --project --strict"
 			}
 			d.line("finding", "missing or modified", d.subject(a), "restore the recorded list element, then run "+retry)
-		} else if d.project() && a.Missing {
-			d.line("finding", "missing", d.subject(a), "livery update --project")
+		} else if a.Missing {
+			d.line("finding", "missing", d.subject(a), "livery update"+projectArg(d.env))
 		}
 	}
 	return missingEntries

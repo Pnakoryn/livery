@@ -34,7 +34,9 @@ One name per thing, in the docs, the help and the messages.
 
 Run `livery doctor --offline` to verify a machine install, or add `--project` to verify
 a project checkout. Both checks are read-only and work without the source, a source cache,
-Git, or harness binaries. Plain `livery doctor` still checks the source for updates.
+Git, or harness binaries. Plain `livery doctor` still checks the source for updates; it also
+reports an owned file that was deleted as a finding (`missing`), in both scopes, beside the
+`update: changes pending` line for the update that restores it.
 
 Machine verification compares the saved source, channel, optional `expectCommit`, harness
 selection, and ordered team list with the machine lock. It checks owned file contents, owned
