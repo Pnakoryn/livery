@@ -160,6 +160,12 @@ the run with exit 1. On uninstall, livery removes its managed entries and keeps 
 JSONC file, including any `instructions` array and `mcp.servers` object that become empty.
 Files named `opencode.json` require strict JSON.
 
+When the last entry livery owns in a strict JSON file is removed and the file holds nothing else,
+livery deletes the file only if it created it (the file did not exist when livery set its first
+entry; the lock records this). A file that was already there, such as the
+`{"mcpServers": {}}` Kiro writes itself, stays with the emptied key. Locks written by livery
+0.6.0 and older do not record this, so such a file is kept.
+
 With `CLAUDE_CONFIG_DIR` set, the MCP servers go to `.claude.json` inside that folder. A relative
 value is taken from your home directory. livery changes only the entries it owns inside the JSON
 files. In a strict JSON file indented with two spaces, every byte outside the entries livery owns

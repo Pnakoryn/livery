@@ -19,9 +19,11 @@ func runProject(t *testing.T, plans []adapter.Plan, old lock.Lock, project strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Execute(res); err != nil {
+	l, err := Execute(res)
+	if err != nil {
 		t.Fatal(err)
 	}
+	res.Lock = l // the lock as the run left it: Execute adds the shared files it created
 	return res
 }
 

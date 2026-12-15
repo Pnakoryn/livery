@@ -1,16 +1,20 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Pnakoryn/livery/internal/adapter"
 	"github.com/Pnakoryn/livery/internal/config"
 	"github.com/Pnakoryn/livery/internal/engine/enginetest"
+	"github.com/Pnakoryn/livery/internal/lock"
 	"github.com/Pnakoryn/livery/internal/paths"
 )
 
@@ -99,7 +103,18 @@ func TestUpdateJourney(t *testing.T) {
 	if code != 0 || strings.Count(out, "adopt   ") != 3 || strings.Contains(out, "write   ") {
 		t.Fatalf("no lock: %d %q %q", code, out, errs)
 	}
-	if b, _ := os.ReadFile(paths.LockFile(env)); string(b) != string(lk) {
+	// The lock is restored, except that livery no longer knows it created mcp.json: an adopted
+	// file is the user's.
+	var was, now lock.Lock
+	if err := json.Unmarshal(lk, &was); err != nil || !slices.Equal(was.Created, []string{"~/.kiro/settings/mcp.json"}) {
+		t.Fatalf("first lock: %v %+v", err, was.Created)
+	}
+	b, _ := os.ReadFile(paths.LockFile(env))
+	if err := json.Unmarshal(b, &now); err != nil {
+		t.Fatal(err)
+	}
+	was.Created, was.Schema, now.Schema = nil, 0, 0
+	if !reflect.DeepEqual(was, now) {
 		t.Errorf("lock not restored: %s", b)
 	}
 }

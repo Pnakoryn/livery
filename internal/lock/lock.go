@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -32,7 +33,10 @@ type Merged struct {
 }
 
 // Schema is the lock format this livery reads and writes.
-const Schema = 4
+const Schema = 5
+
+// partialSchema is sufficient for a partial lock without Created records.
+const partialSchema = 4
 
 const executableSchema = 3
 
@@ -61,6 +65,11 @@ type Lock struct {
 	// for that file (project locks before schema 3, machine locks of livery 0.5.0 and older).
 	Executable map[string]bool `json:"executable,omitempty"`
 	Merged     []Merged        `json:"merged,omitempty"`
+	// Created lists the shared JSON files (paths as in Merged) that did not exist before livery
+	// set their first entry. Only these are deleted once no entry is left in them; any other
+	// shared file is written back with its emptied keys. A lock without it (schema 4 and older)
+	// created none.
+	Created []string `json:"created,omitempty"`
 }
 
 // ReadIn reads the lock at path and checks it against s. A missing file is the first-install
@@ -182,7 +191,15 @@ func (l Lock) encode() ([]byte, error) {
 		l.Schema = executableSchema
 	}
 	if l.Partial {
+		l.Schema = partialSchema
+	}
+	if len(l.Created) > 0 {
 		l.Schema = Schema
+		l.Created = slices.Clone(l.Created)
+		slices.Sort(l.Created)
+		l.Created = slices.Compact(l.Created)
+	} else {
+		l.Created = nil
 	}
 	if l.Teams == nil {
 		l.Teams = []string{}
@@ -372,6 +389,11 @@ func (s Scope) Check(file string, l Lock) error {
 		}
 		if m.Key == "" || len(m.Entries) == 0 {
 			return notLock(file, fmt.Errorf("merged record for %q needs a key and entries", m.Path))
+		}
+	}
+	for _, p := range l.Created {
+		if !slices.ContainsFunc(l.Merged, func(m Merged) bool { return m.Path == p }) {
+			return notLock(file, fmt.Errorf("created recorded for %q, which holds no owned entry", p))
 		}
 	}
 	return nil

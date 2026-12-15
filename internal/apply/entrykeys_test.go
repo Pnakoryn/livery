@@ -115,7 +115,7 @@ func TestEntryKeysPartialLockRecordsWantedSum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := partialLock(res, res.Actions)
+	l := partialLock(res, res.Actions, nil)
 	want, _ := lock.SumJSON(json.RawMessage(`{"command":"b"}`))
 	if got := mergedSum(l, "s"); got != want {
 		t.Errorf("partial lock sum %q, want %q", got, want)

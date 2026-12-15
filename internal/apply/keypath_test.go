@@ -236,7 +236,11 @@ func TestListElementOfTheUserIsAdopted(t *testing.T) {
 	if got := report(res3, home); got != "unset   ~/.h/app.json instructions[~/x/*.md]\n" {
 		t.Errorf("uninstall report %q", got)
 	}
-	gone(t, path)
+	// The file is the user's (livery did not create it): it stays, with the emptied list.
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "{\n  \"instructions\": []\n}" { // the user's file had no final newline
+		t.Errorf("after uninstall: %q %v", data, err)
+	}
 }
 
 func TestKeyPathAndListNewFileRemovedOnUninstall(t *testing.T) {
@@ -336,7 +340,7 @@ func TestPartialLockList(t *testing.T) {
 		{Op: SetEntry, Path: path, Key: "instructions", Name: "a", List: true, New: listValue("a")},
 		{Op: SetEntry, Path: path, Key: "mcp.servers", Name: "d", New: []byte(`{}`)},
 	}}
-	l := partialLock(r, r.Actions)
+	l := partialLock(r, r.Actions, nil)
 	if m := lockWith(t, l, "instructions"); !m.List || m.Entries["a"] != lock.Sum([]byte("a")) {
 		t.Errorf("list %+v", m)
 	}
