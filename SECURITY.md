@@ -18,7 +18,7 @@ what you expected, and the steps or a small shared repository that reproduce it.
 
 - The only program it runs is `git`; the network is used only for git fetches of the configured
   source.
-- It fetches a source only over `https`, `ssh` or `git`, or from a folder or `file://` address;
+- It fetches a source only over `https`, `http`, `ssh` or `git`, or from a folder or `file://` address;
   `ext::`, `fd::` and every other transport are refused whatever your git configuration says. It
   does not run the `core.fsmonitor` program or the hooks of a project repository.
 - It writes into the harness folders and their MCP config files (with `--project`: only below the

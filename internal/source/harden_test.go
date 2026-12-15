@@ -73,7 +73,7 @@ func TestRemoteEnv(t *testing.T) {
 	if err := os.Unsetenv("GIT_ALLOW_PROTOCOL"); err != nil {
 		t.Fatal(err)
 	}
-	if env := remoteEnv(); !slices.Equal(env, []string{"GIT_PROTOCOL_FROM_USER=0", "GIT_ALLOW_PROTOCOL=https:ssh:git:file"}) {
+	if env := remoteEnv(); !slices.Equal(env, []string{"GIT_PROTOCOL_FROM_USER=0", "GIT_ALLOW_PROTOCOL=https:http:ssh:git:file"}) {
 		t.Errorf("unset: %v", env)
 	}
 	for in, want := range map[string]string{
@@ -81,7 +81,7 @@ func TestRemoteEnv(t *testing.T) {
 		"":              "",
 		"https:ext:fd":  "https",
 		"file:ssh":      "file:ssh",
-		"http:ext:git":  "git",
+		"http:ext:git":  "http:git",
 		"https:ssh:foo": "https:ssh",
 	} {
 		t.Setenv("GIT_ALLOW_PROTOCOL", in)
