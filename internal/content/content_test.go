@@ -2,6 +2,8 @@ package content
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -227,5 +229,83 @@ func TestMCPNames(t *testing.T) {
 func TestHeaderRefNameWideServer(t *testing.T) {
 	if got := HeaderRefName("awslabs.core-mcp-server", "X-Api-Key"); got != "AWSLABS_CORE_MCP_SERVER_X_API_KEY" {
 		t.Errorf("got %s", got)
+	}
+}
+
+// unreadable makes p unreadable (chmod 0) and restores it when the test ends. It skips the test
+// as root, which reads everything.
+func unreadable(t *testing.T, p string) {
+	t.Helper()
+	if os.Getuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	if err := os.Chmod(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(p, 0o755) })
+}
+
+func writeTree(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for name, data := range files {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestLoadLayerUnreadableIsEnvironment(t *testing.T) {
+	skill := "---\nname: review\ndescription: d\n---\nbody\n"
+	cases := []struct {
+		name     string
+		files    map[string]string
+		chmod    string // below the layer folder, "" for the folder itself
+		wantPath string
+	}{
+		{"layer folder", map[string]string{"instructions/go.md": "x\n"}, "", "."},
+		{"top-level folder", map[string]string{"instructions/go.md": "x\n"}, "instructions", "instructions"},
+		{"instruction file", map[string]string{"instructions/go.md": "x\n"}, "instructions/go.md", "instructions/go.md"},
+		{"mcp file", map[string]string{"mcp/github.json": `{"command":"gh"}`}, "mcp/github.json", "mcp/github.json"},
+		{"skill file", map[string]string{"skills/review/SKILL.md": skill}, "skills/review/SKILL.md", "skills/review/SKILL.md"},
+		{"skill folder", map[string]string{"skills/review/SKILL.md": skill}, "skills/review", "skills/review"},
+		{"prerequisite file", map[string]string{"prerequisites/p.json": `{"path":"a","upstream":"u"}`}, "prerequisites/p.json", "prerequisites/p.json"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTree(t, dir, tc.files)
+			unreadable(t, filepath.Join(dir, filepath.FromSlash(tc.chmod)))
+			_, err := LoadLayer(os.DirFS(dir), "personal")
+			if err == nil {
+				t.Fatal("no error")
+			}
+			if got := codeOf(t, err); got != exit.Environment {
+				t.Errorf("code = %d, want %d: %v", got, exit.Environment, err)
+			}
+			var re *ReadError
+			if !errors.As(err, &re) {
+				t.Fatalf("no *ReadError in %v", err)
+			}
+			if re.Path != tc.wantPath || re.Reason != "permission denied" || re.Layer != "personal" {
+				t.Errorf("ReadError = %+v, want path %q, reason permission denied", re, tc.wantPath)
+			}
+		})
+	}
+}
+
+func TestLoadLayerContentErrorsStayUsage(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"mcp/github.json": `[1]`, "instructions/Bad_Name.md": "x\n"})
+	_, err := LoadLayer(os.DirFS(dir), "personal")
+	if err == nil || codeOf(t, err) != exit.Usage {
+		t.Fatalf("err = %v, want exit.Usage", err)
+	}
+	var re *ReadError
+	if errors.As(err, &re) {
+		t.Errorf("a content error is a ReadError: %v", err)
 	}
 }

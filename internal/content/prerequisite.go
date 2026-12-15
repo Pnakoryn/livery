@@ -55,7 +55,7 @@ func loadPrerequisites(fsys fs.FS, layer string) ([]Item, error) {
 		}
 		data, err := fs.ReadFile(fsys, origin)
 		if err != nil {
-			return nil, exit.Usagef("%s: %s: cannot read: %v", layer, origin, err)
+			return nil, readFailed(layer, origin, err)
 		}
 		p, err := ParsePrerequisite(data)
 		if err != nil {

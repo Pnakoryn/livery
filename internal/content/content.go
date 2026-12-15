@@ -73,12 +73,46 @@ var mcpNameRe = regexp.MustCompile(MCPNameRule)
 // ValidMCPName says whether name is a valid MCP server name.
 func ValidMCPName(name string) bool { return mcpNameRe.MatchString(name) }
 
+// ReadError is the Cause of an exit.Environment error from LoadLayer: the layer could not be
+// read from disk (a permission, an I/O error), which is not a fault of its content. Path is the
+// folder or file inside the layer in slash form, "." for the layer folder itself, so a caller
+// that knows where the layer lives can show the real path; Reason is the error without the
+// path ("permission denied").
+type ReadError struct {
+	Layer  string
+	Path   string
+	Reason string
+	Err    error
+}
+
+func (e *ReadError) Error() string { return e.Layer + ": " + e.Path + ": cannot read: " + e.Reason }
+
+// Unwrap returns the error of the file system.
+func (e *ReadError) Unwrap() error { return e.Err }
+
+// readFailed returns the exit.Environment error for err, an I/O error of the file system while
+// reading p of the layer. A path the error itself names is used instead of p, because a walk
+// reports the file it failed on.
+func readFailed(layer, p string, err error) error {
+	reason := err.Error()
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		reason = pe.Err.Error()
+		if pe.Path != "" {
+			p = pe.Path
+		}
+	}
+	re := &ReadError{Layer: layer, Path: p, Reason: reason, Err: err}
+	return &exit.Error{Code: exit.Environment, Message: re.Error(), Cause: re}
+}
+
 // LoadLayer reads the root of fsys (one layer directory) into items, sorted by kind, harness
-// and name. Every error is an exit.Usage error naming the layer and the path.
+// and name. A file system error is an exit.Environment error with a *ReadError as its cause;
+// every other error is an exit.Usage error naming the layer and the path.
 func LoadLayer(fsys fs.FS, layer string) ([]Item, error) {
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
-		return nil, exit.Usagef("%s: cannot read the layer: %v", layer, err)
+		return nil, readFailed(layer, ".", err)
 	}
 	var items []Item
 	for _, e := range entries {
@@ -128,7 +162,7 @@ func checkName(layer, origin, name string) error {
 func readDir(fsys fs.FS, layer, dir string) ([]fs.DirEntry, error) {
 	entries, err := fs.ReadDir(fsys, dir)
 	if err != nil {
-		return nil, exit.Usagef("%s: %s: cannot read directory: %v", layer, dir, err)
+		return nil, readFailed(layer, dir, err)
 	}
 	return entries, nil
 }
@@ -183,11 +217,11 @@ func readTree(fsys fs.FS, layer, dir string) ([]File, error) {
 		}
 		info, err := d.Info()
 		if err != nil {
-			return err
+			return readFailed(layer, p, err)
 		}
 		data, err := fs.ReadFile(fsys, p)
 		if err != nil {
-			return err
+			return readFailed(layer, p, err)
 		}
 		files = append(files, File{Path: strings.TrimPrefix(p, dir+"/"), Data: data, Exec: info.Mode()&0o100 != 0})
 		return nil
@@ -197,7 +231,7 @@ func readTree(fsys fs.FS, layer, dir string) ([]File, error) {
 		if errors.As(err, &ee) {
 			return nil, err
 		}
-		return nil, exit.Usagef("%s: %s: cannot read: %v", layer, dir, err)
+		return nil, readFailed(layer, dir, err)
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	return files, nil
@@ -223,7 +257,7 @@ func loadInstructions(fsys fs.FS, layer string) ([]Item, error) {
 		}
 		data, err := fs.ReadFile(fsys, origin)
 		if err != nil {
-			return nil, exit.Usagef("%s: %s: cannot read: %v", layer, origin, err)
+			return nil, readFailed(layer, origin, err)
 		}
 		ins, err := ParseInstruction(layer+": "+origin, data)
 		if err != nil {
@@ -254,7 +288,7 @@ func loadMCP(fsys fs.FS, layer string) ([]Item, error) {
 		}
 		data, err := fs.ReadFile(fsys, origin)
 		if err != nil {
-			return nil, exit.Usagef("%s: %s: cannot read: %v", layer, origin, err)
+			return nil, readFailed(layer, origin, err)
 		}
 		if err := validateServer(layer, origin, data); err != nil {
 			return nil, err

@@ -131,12 +131,16 @@ func notLock(path string, err error) error {
 // It creates the directory (0755); the file is 0644. Merged is sorted by Path then Key.
 // Teams and Harnesses are written as [] when empty, so the file does not depend on whether
 // the caller held a nil or an empty list.
-func (l Lock) Write(path string) error {
+func (l Lock) Write(path string) error { return l.WriteWith(path, "") }
+
+// WriteWith is Write; when next is not empty, the message of a failed write ends with the fix
+// and next, the command to run again.
+func (l Lock) WriteWith(path, next string) error {
 	data, err := l.encode()
 	if err != nil {
 		return err
 	}
-	return writeFile(path, data)
+	return writeFile(path, data, next)
 }
 
 // SameAsFile reports whether the lock at path already holds l, apart from the livery version.
@@ -195,17 +199,21 @@ func (l Lock) encode() ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
-func writeFile(path string, data []byte) error {
+func writeFile(path string, data []byte, next string) error {
+	hint := ""
+	if next != "" {
+		hint = "; check its permissions, then run " + next
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return exit.Environmentf("%s: cannot create the lock directory: %v", dir, err)
+		return exit.Environmentf("%s: cannot create the lock directory: %v%s", dir, err, hint)
 	}
 	if err := paths.WriteAtomic(path, data, 0o644, ".lock-*.tmp", nil); err != nil {
 		var ce *paths.CreateError
 		if errors.As(err, &ce) {
 			err = ce.Err
 		}
-		return exit.Environmentf("%s: cannot write the lock: %v", path, err)
+		return exit.Environmentf("%s: cannot write the lock: %v%s", path, err, hint)
 	}
 	return nil
 }
