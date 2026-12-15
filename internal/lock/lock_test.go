@@ -359,3 +359,54 @@ func TestSortMergedOrder(t *testing.T) {
 		t.Fatalf("SortMerged = %+v, want %+v", got, want)
 	}
 }
+
+func TestWriteWithNamesNextCommand(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes everywhere")
+	}
+	l := Lock{Livery: "0.1.0", Source: "u", Commit: "abc"}
+	cases := []struct {
+		name string
+		path func(t *testing.T) string
+		what string
+	}{
+		{"directory not writable", func(t *testing.T) string {
+			dir := filepath.Join(t.TempDir(), "d")
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, 0o555); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+			return filepath.Join(dir, "lock.json")
+		}, "cannot write the lock"},
+		{"directory cannot be created", func(t *testing.T) string {
+			dir := filepath.Join(t.TempDir(), "d")
+			if err := os.Mkdir(dir, 0o555); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+			return filepath.Join(dir, "sub", "lock.json")
+		}, "cannot create the lock directory"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := tc.path(t)
+			err := l.WriteWith(path, "livery update --project")
+			var e *exit.Error
+			if !errors.As(err, &e) || e.Code != exit.Environment {
+				t.Fatalf("err = %v, want an exit.Environment error", err)
+			}
+			if !strings.Contains(e.Message, tc.what) || !strings.Contains(e.Message, filepath.Dir(path)) ||
+				!strings.HasSuffix(e.Message, "; check its permissions, then run livery update --project") {
+				t.Errorf("message = %q", e.Message)
+			}
+			// Write, which has no command to name, keeps the message as it was.
+			err = l.Write(path)
+			if !errors.As(err, &e) || strings.Contains(e.Message, "then run") {
+				t.Errorf("Write: err = %v", err)
+			}
+		})
+	}
+}

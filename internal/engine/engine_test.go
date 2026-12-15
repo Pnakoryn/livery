@@ -289,3 +289,67 @@ func TestPrepareReadErrorsNameNextCommand(t *testing.T) {
 		t.Errorf("teams: err = %v", err)
 	}
 }
+
+// TestPrepareUnreadablePersonalLayerIsEnvironment: a personal folder or file that cannot be read
+// is exit 3 and names the folder as the user knows it (~/...) and the command to run.
+func TestPrepareUnreadablePersonalLayerIsEnvironment(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	cases := []struct {
+		name   string
+		chmod  string // below the personal folder, "" for the folder itself
+		shown  string
+		reason string
+	}{
+		{"folder", "", "~/.config/livery/personal", "permission denied"},
+		{"file", "instructions/go.md", "~/.config/livery/personal/instructions/go.md", "permission denied"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			src := enginetest.Source(t, fixture(), "v0.1.0")
+			env := enginetest.Env(t)
+			dir := paths.PersonalDir(env)
+			if err := os.MkdirAll(filepath.Join(dir, "instructions"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "instructions", "go.md"), []byte("personal go\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			target := filepath.Join(dir, filepath.FromSlash(tc.chmod))
+			if err := os.Chmod(target, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(target, 0o755) })
+			_, err := Prepare(nil, env, "test", cfgFor(src), false)
+			var ee *exit.Error
+			if !errors.As(err, &ee) || ee.Code != exit.Environment {
+				t.Fatalf("err = %v, want an exit.Environment error", err)
+			}
+			want := "personal: cannot read " + tc.shown + ": " + tc.reason + "; fix its permissions, then run livery update"
+			if ee.Message != want {
+				t.Errorf("message = %q\nwant      %q", ee.Message, want)
+			}
+		})
+	}
+}
+
+// TestPrepareBrokenPersonalFileStaysUsage: a personal file with bad content is still exit 2.
+func TestPrepareBrokenPersonalFileStaysUsage(t *testing.T) {
+	t.Parallel()
+	src := enginetest.Source(t, fixture(), "v0.1.0")
+	env := enginetest.Env(t)
+	f := filepath.Join(paths.PersonalDir(env), "mcp", "bad.json")
+	if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f, []byte("[1]"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Prepare(nil, env, "test", cfgFor(src), false)
+	var ee *exit.Error
+	if !errors.As(err, &ee) || ee.Code != exit.Usage || !strings.Contains(ee.Message, "~/.config/livery/personal/mcp/bad.json") {
+		t.Errorf("err = %v, want exit.Usage naming the file", err)
+	}
+}

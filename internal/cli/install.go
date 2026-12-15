@@ -249,7 +249,7 @@ func applyChange(c *change, stdout io.Writer, env adapter.Env, hint string) erro
 	// In a project an unchanged lock is not rewritten: a different livery version alone does not
 	// change the committed lock.
 	if env.Project == "" || !now.SameAsFile(lockPath) {
-		if err := now.Write(lockPath); err != nil {
+		if err := now.WriteWith(lockPath, p.Result.UpdateCmd()); err != nil {
 			return err
 		}
 	}

@@ -184,15 +184,15 @@ func unsetVars(items []content.Item, env adapter.Env, harnesses []string) []Unse
 var ErrPersonal = errors.New("personal layer")
 
 // personalError makes err (from loading the personal layer in dir) start with the full path of
-// the file as the scope shows it, and end with the fix. Errors that are not about a file in the
-// layer (the folder itself is unreadable) pass through.
+// the file as the scope shows it, and end with the fix. Errors that are not about content
+// (an unreadable folder or file is exit 3, built by loadDir) pass through.
 func personalError(env adapter.Env, dir string, err error) error {
 	var ee *exit.Error
 	if !errors.As(err, &ee) || ee.Code != exit.Usage {
 		return err
 	}
 	rest, ok := strings.CutPrefix(ee.Message, "personal: ")
-	if !ok || strings.HasPrefix(rest, "cannot read the layer") {
+	if !ok {
 		return err
 	}
 	shown := lock.ScopeOf(env).Show(dir)
@@ -203,17 +203,35 @@ func personalError(env adapter.Env, dir string, err error) error {
 // loadDir loads the layer in dir; a missing directory is an empty layer. next is the command
 // the unreadable-directory message tells the user to run.
 func loadDir(dir, layer, next string) ([]content.Item, error) {
+	return loadDirShown(dir, layer, next, func(p string) string { return p })
+}
+
+// loadDirShown is loadDir with a way to show a path in messages, such as "~/..." under home.
+// A folder or file of the layer that cannot be read is exit 3 and names its real path, not the
+// path inside the file system rooted at dir; content errors stay exit 2.
+func loadDirShown(dir, layer, next string, show func(string) string) ([]content.Item, error) {
 	st, err := os.Stat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, exit.Environmentf("cannot read %s: %v; check its permissions, then run %s", dir, err, next)
+		reason := err.Error()
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			reason = pe.Err.Error() // the path is shown below, in the form the user knows
+		}
+		return nil, exit.Environmentf("%s: cannot read %s: %s; fix its permissions, then run %s", layer, show(dir), reason, next)
 	}
 	if !st.IsDir() {
 		return nil, exit.Usagef("%s is not a directory; remove it or replace it with a directory", dir)
 	}
-	return content.LoadLayer(os.DirFS(dir), layer)
+	items, err := content.LoadLayer(os.DirFS(dir), layer)
+	var re *content.ReadError
+	if errors.As(err, &re) {
+		return nil, exit.Environmentf("%s: cannot read %s: %s; fix its permissions, then run %s",
+			layer, show(filepath.Join(dir, filepath.FromSlash(re.Path))), re.Reason, next)
+	}
+	return items, err
 }
 
 // Fetcher remembers what fetch returned for a source address and channel, so one livery run
@@ -426,7 +444,7 @@ func render(env adapter.Env, p *Prepared, base []content.Item, teams [][]content
 	var personal []content.Item
 	if dir := paths.PersonalDir(env); dir != "" {
 		var err error
-		if personal, err = loadDir(dir, "personal", "livery update"); err != nil {
+		if personal, err = loadDirShown(dir, "personal", "livery update", lock.ScopeOf(env).Show); err != nil {
 			return nil, personalError(env, dir, err)
 		}
 	}
