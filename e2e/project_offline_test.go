@@ -136,8 +136,9 @@ func TestJourneyProjectOffline(t *testing.T) {
 	if err := json.Unmarshal([]byte(readFile(t, lockPath)), &updated); err != nil {
 		t.Fatal(err)
 	}
-	if string(updated["schema"]) != "4" || string(updated["partial"]) != "true" {
-		t.Fatalf("want a schema 4 partial lock, got schema=%s partial=%s", updated["schema"], updated["partial"])
+	// Schema 5: the lock also records the shared JSON files livery created (#95).
+	if string(updated["schema"]) != "5" || string(updated["partial"]) != "true" || len(updated["created"]) == 0 {
+		t.Fatalf("want a schema 5 partial lock with created files, got schema=%s partial=%s created=%s", updated["schema"], updated["partial"], updated["created"])
 	}
 	delete(updated, "partial")
 	updated["schema"] = old["schema"]
@@ -151,6 +152,7 @@ func TestJourneyProjectOffline(t *testing.T) {
 
 	old["schema"] = json.RawMessage("2")
 	delete(old, "executable")
+	delete(old, "created") // a schema 2 lock has no created records
 	saveLock := func() {
 		t.Helper()
 		data, err := json.Marshal(old)

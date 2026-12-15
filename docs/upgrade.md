@@ -1,5 +1,17 @@
 # Livery upgrade notes
 
+## Upgrading to 0.7.0
+
+- uninstall (and an update that drops the last MCP server) no longer deletes a shared JSON file
+  livery did not create, such as the `~/.kiro/settings/mcp.json` Kiro writes itself; it keeps the
+  file with the emptied key. The lock now records which of these files livery created (lock
+  schema 5). A file created under 0.6.0 or older is not recorded, so it is kept too; delete it
+  yourself if you want it gone.
+- After a run of 0.7.0 that creates such a file, livery 0.6.0 and older cannot read the lock and
+  ask you to upgrade. Do not go back to an older livery on that machine or project.
+- A plain `http://` source is refused; use `https://`. ext::, fd:: and other git transports
+  are refused whatever your git configuration says.
+
 ## Upgrading to 0.5.0
 
 `livery check` is stricter, so a shared repository's CI that runs it can fail after the upgrade

@@ -79,6 +79,7 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 
 	docs := map[string]*Doc{}
 	blockedPaths := map[string]bool{}
+	absent := map[string]bool{} // shared files that do not exist yet
 	// onDisk reads the entry; blocked is true when the shared file's path is a directory or
 	// sits under a regular file: livery writes nothing there, the place is the user's.
 	onDisk := func(id entryID, kind adapter.ListKind) (v json.RawMessage, ok, blocked bool, err error) {
@@ -103,6 +104,7 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return nil, false, false, exit.Environmentf("%s: cannot read: %v; check the path and its permissions, then run livery again", id.path, err)
 			}
+			absent[id.path] = err != nil
 			d, err = parseSettings(id.path, data, res.jsoncPaths[id.path])
 			if err != nil {
 				return nil, false, false, err
@@ -255,7 +257,30 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 			res.Lock.Merged = append(res.Lock.Merged, lock.Merged{Path: k.path, Key: k.key, List: k.list, Entries: entries})
 		}
 	}
+
+	// The old records of shared files livery created carry over while the file is there and
+	// livery owns an entry in it; a file that is gone now is no longer the one livery created.
+	// Execute adds the files it creates.
+	var created []string
+	for _, p := range old.Created {
+		if path := scope.Load(p); !absent[path] {
+			created = append(created, key(scope, path))
+		}
+	}
+	res.Lock.Created = keepCreated(created, res.Lock.Merged)
 	return actions, nil
+}
+
+// keepCreated returns the paths of created that merged still records an entry for.
+func keepCreated(created []string, merged []lock.Merged) []string {
+	var out []string
+	for _, p := range created {
+		if !slices.Contains(out, p) && slices.ContainsFunc(merged, func(m lock.Merged) bool { return m.Path == p }) {
+			out = append(out, p)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 type entryObject struct{ path, key string }

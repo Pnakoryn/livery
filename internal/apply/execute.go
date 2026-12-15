@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/Pnakoryn/livery/internal/exit"
@@ -60,6 +61,7 @@ func Execute(r Result) (lock.Lock, error) {
 	}
 	done := map[string]bool{}
 	var completed []Action // the mutations applied so far; a shared file adds all its actions
+	var created []string   // the shared files this run created (lock paths)
 	for _, a := range ordered {
 		switch a.Op {
 		case Write, Remove:
@@ -86,13 +88,17 @@ func Execute(r Result) (lock.Lock, error) {
 		case Remove:
 			err = removeFile(a.Path, r.Roots, r.Project, r.UpdateCmd(), check)
 		case SetEntry, UnsetEntry:
-			err = applyEntries(a.Path, entries[a.Path], r)
+			var made bool
+			made, err = applyEntries(a.Path, entries[a.Path], r)
+			if made {
+				created = append(created, key(r.Scope(), a.Path))
+			}
 		}
 		if err != nil {
 			if len(completed) == 0 {
 				return r.Old, err
 			}
-			return partialLock(r, completed), err
+			return partialLock(r, completed, created), err
 		}
 		switch a.Op {
 		case Write, Remove:
@@ -101,14 +107,16 @@ func Execute(r Result) (lock.Lock, error) {
 			completed = append(completed, entries[a.Path]...)
 		}
 	}
-	return r.Lock, nil
+	l := r.Lock
+	l.Created = keepCreated(append(slices.Clone(r.Lock.Created), created...), l.Merged)
+	return l, nil
 }
 
 // partialLock is the lock that is true after a run that stopped once the mutations in
 // completed were applied: r.Old (or, when there was none, the fields of r.Lock without files
 // and entries), with every Adopt action adopted and every completed Write, Remove,
 // SetEntry and UnsetEntry recorded.
-func partialLock(r Result, completed []Action) lock.Lock {
+func partialLock(r Result, completed []Action, created []string) lock.Lock {
 	l := r.Old
 	if l.Source == "" { // no old lock: first install
 		l = r.Lock
@@ -194,7 +202,16 @@ func partialLock(r Result, completed []Action) lock.Lock {
 		}
 	}
 	lock.SortMerged(l.Merged)
+	// r.Lock.Created is the old records Compute kept; created is what this run wrote.
+	l.Created = keepCreated(append(slices.Clone(r.Lock.Created), created...), l.Merged)
 	return l
+}
+
+// createdByLivery reports whether the old lock records the shared JSON file path as created
+// by livery.
+func (r Result) createdByLivery(path string) bool {
+	scope := r.Scope()
+	return slices.ContainsFunc(r.Old.Created, func(p string) bool { return scope.Load(p) == path })
 }
 
 // beforeMutation, when set (by tests), is called in Execute right before each single mutation,
@@ -328,10 +345,13 @@ func sameEntry(d *Doc, a Action) bool {
 }
 
 // applyEntries applies every SetEntry and UnsetEntry for one JSON file and writes it once. A
-// file left holding nothing but now-empty keys this run unset from is removed instead. After
+// file left holding nothing but now-empty keys this run unset from is removed instead when the
+// old lock records that livery created it; any other is written back with those keys. After
 // reading the file it checks every entry it changes against a.Old and stops with the
 // changedWhileRunning Finding on a difference; keys it does not touch come from this read.
-func applyEntries(path string, actions []Action, r Result) error {
+// created is true when it wrote a strict JSON file that did not exist when it read it (a JSONC
+// file is never removed, so it is never recorded).
+func applyEntries(path string, actions []Action, r Result) (created bool, err error) {
 	changed := func() error {
 		var names []string
 		for _, a := range actions {
@@ -340,26 +360,27 @@ func applyEntries(path string, actions []Action, r Result) error {
 		return changedWhileRunning(r.UpdateCmd(), names...)
 	}
 	if linkedElement(path, r.linkRoots(), r.bound()) != "" {
-		return changed()
+		return false, changed()
 	}
 	mode := os.FileMode(0o600)
 	fi, err := os.Lstat(path)
+	missing := errors.Is(err, fs.ErrNotExist)
 	switch {
 	case err == nil && !fi.Mode().IsRegular():
-		return changed()
+		return false, changed()
 	case err == nil:
 		mode = fi.Mode().Perm()
-	case errors.Is(err, fs.ErrNotExist):
+	case missing:
 	default:
-		return exit.Environmentf("%s: cannot read: %v; check its permissions, then run %s", path, err, r.UpdateCmd())
+		return false, exit.Environmentf("%s: cannot read: %v; check its permissions, then run %s", path, err, r.UpdateCmd())
 	}
 	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return exit.Environmentf("%s: cannot read: %v; check its permissions, then run %s", path, err, r.UpdateCmd())
+		return false, exit.Environmentf("%s: cannot read: %v; check its permissions, then run %s", path, err, r.UpdateCmd())
 	}
 	d, err := parseSettings(path, data, r.jsoncPaths[path])
 	if err != nil {
-		return err
+		return false, err
 	}
 	var differ []string
 	for _, a := range actions {
@@ -368,27 +389,31 @@ func applyEntries(path string, actions []Action, r Result) error {
 		}
 	}
 	if len(differ) > 0 {
-		return changedWhileRunning(r.UpdateCmd(), differ...)
+		return false, changedWhileRunning(r.UpdateCmd(), differ...)
 	}
 	empty, err := mutateDoc(d, actions)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if r.jsoncPaths[path] {
 		output, err := jsonc.Rewrite(data, compact(d.members))
 		if err != nil {
-			return exit.Findingf("%s: cannot edit JSONC (%v); fix the file, then run %s", path, err, r.UpdateCmd())
+			return false, exit.Findingf("%s: cannot edit JSONC (%v); fix the file, then run %s", path, err, r.UpdateCmd())
 		}
-		return writeAtomic(path, output, mode, r.UpdateCmd(), nil)
+		return false, writeAtomic(path, output, mode, r.UpdateCmd(), nil)
 	}
-	if empty {
-		return removeFile(path, r.Roots, r.Project, r.UpdateCmd(), nil)
+	if empty && r.createdByLivery(path) {
+		return false, removeFile(path, r.Roots, r.Project, r.UpdateCmd(), nil)
 	}
-	return writeAtomic(path, d.Bytes(), mode, r.UpdateCmd(), nil)
+	if err := writeAtomic(path, d.Bytes(), mode, r.UpdateCmd(), nil); err != nil {
+		return false, err
+	}
+	return missing, nil
 }
 
 // mutateDoc applies the SetEntry and UnsetEntry actions to d. empty is true when nothing was
-// set and d now holds nothing but empty keys the actions unset from: the file is removed then.
+// set and d now holds nothing but empty keys the actions unset from: the file is removed then
+// if livery created it.
 func mutateDoc(d *Doc, actions []Action) (empty bool, err error) {
 	set := false
 	unset := map[string]bool{} // key path -> true when it is a list
