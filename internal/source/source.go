@@ -102,10 +102,10 @@ func GitEnv(extra ...string) []string {
 var hardening = []string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"}
 
 // remoteTransports are the transports a git call that talks to a source may use: the ones
-// behind an https://, http:// or ssh:// address (also host:path), a git:// address, and a folder
-// or file:// address. Every other one, ext:: and fd:: and any remote helper included, is refused
-// whatever the user's git config or GIT_ALLOW_PROTOCOL say.
-var remoteTransports = []string{"https", "http", "ssh", "git", "file"}
+// behind an https:// or ssh:// address (also host:path), a git:// address, and a folder or file://
+// address. Every other one, ext:: and fd:: and any remote helper included, is refused whatever the
+// user's git config or GIT_ALLOW_PROTOCOL say.
+var remoteTransports = []string{"https", "ssh", "git", "file"}
 
 // remoteArgs is passed to git calls that talk to a source, in addition to hardening.
 var remoteArgs = func() []string {

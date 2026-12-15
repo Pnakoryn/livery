@@ -6,8 +6,8 @@ One name per thing, in the docs, the help and the messages.
 
 - **shared repository**: the git repository that holds the setup. No other name.
 - **source**: the address of the shared repository: the `--source` flag and the `source` key of the
-  config. Nothing else. livery fetches it only over `https`, `http`, `ssh` or `git`, or from a
-  folder or `file://` address; any other transport (`ext::`, `fd::`, a remote helper) is refused.
+  config. Nothing else. livery fetches it only over `https`, `ssh` or `git`, or from a folder or
+  `file://` address; any other transport (`http`, `ext::`, `fd::`) is refused.
 - **release**: a tag `vX.Y.Z` of the shared repository. **channel**: `stable` (newest release),
   `next` (newest commit) or one release tag.
 - **harness**: the coding-agent program (Kiro, Claude Code, opencode).
