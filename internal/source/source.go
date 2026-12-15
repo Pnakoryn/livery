@@ -352,7 +352,8 @@ func Resolve(cacheDir, source, channel, retry string) (Resolved, error) {
 	local := isLocalPath(source)
 	if local {
 		if _, err := os.Stat(source); err != nil && errors.Is(err, fs.ErrNotExist) {
-			return Resolved{}, exit.Environmentf("source %s: no such folder; check the path, then run %s", source, retry)
+			// A wrong path is a bad --source (or source key), not the environment: exit 2.
+			return Resolved{}, exit.Usagef("source %s: no such folder; check the path, then run %s", source, retry)
 		}
 	}
 	source = Canonical(source)

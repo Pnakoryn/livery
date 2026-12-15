@@ -187,7 +187,7 @@ Limits of the opencode adapter:
 | --- | --- |
 | 0 | ok |
 | 1 | a finding: a failed `doctor` check, a hand-edited file, a clash, a shared repository without a release |
-| 2 | bad input: a flag, the config, or the content of the shared repository; a release tag that does not exist; an invalid channel name; the message names it |
+| 2 | bad input: a flag, the config, or the content of the shared repository; a release tag that does not exist; an invalid channel name; a source that is a folder path that does not exist; the message names it |
 | 3 | something missing in the environment; the message names it and the fix |
 
 ## What livery does not do
