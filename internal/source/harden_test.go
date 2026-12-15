@@ -29,6 +29,17 @@ func userGitConfig(t *testing.T, text string) {
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
 }
 
+// A plain http:// source is refused before git connects anywhere, also when the user's git config
+// allows every protocol: it has no integrity and would send credentials in clear. Use https.
+func TestResolveRefusesHTTPSource(t *testing.T) {
+	gitEnv(t)
+	userGitConfig(t, "[protocol]\n\tallow = always\n")
+	_, err := Resolve(t.TempDir(), "http://127.0.0.1:1/shared.git", "stable", "")
+	if ee := wantCode(t, err, exit.Environment); !strings.Contains(ee.Message, "transport 'http' not allowed") {
+		t.Errorf("message %q does not say that http is not allowed", ee.Message)
+	}
+}
+
 // A source address that names a command (ext::) is refused although the user's git config allows
 // every protocol, and so does GIT_ALLOW_PROTOCOL; the command does not run.
 func TestResolveRefusesExtSourceWhateverTheUserConfig(t *testing.T) {
