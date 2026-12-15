@@ -136,7 +136,7 @@ func TestResolveErrors(t *testing.T) {
 
 	missing := filepath.Join(t.TempDir(), "nope")
 	_, err = Resolve(cache, missing, "next", "")
-	if ee := wantCode(t, err, exit.Environment); !strings.Contains(ee.Message, missing) {
+	if ee := wantCode(t, err, exit.Usage); !strings.Contains(ee.Message, missing) {
 		t.Fatalf("message: %s", ee.Message)
 	}
 }
@@ -412,7 +412,7 @@ func TestResolveErrorsNameNextCommand(t *testing.T) {
 	cache := t.TempDir()
 	missing := filepath.Join(t.TempDir(), "nope")
 	_, err = Resolve(cache, missing, "next", "")
-	ee = wantCode(t, err, exit.Environment)
+	ee = wantCode(t, err, exit.Usage)
 	if !strings.Contains(ee.Message, "no such folder") || strings.Contains(ee.Message, "credential") {
 		t.Fatalf("message: %s", ee.Message)
 	}
