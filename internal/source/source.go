@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Pnakoryn/livery/internal/exit"
@@ -96,6 +97,42 @@ func GitEnv(extra ...string) []string {
 	return append(env, extra...)
 }
 
+// hardening is passed to every git call, before the subcommand: livery never runs a command the
+// repository's own config names (a core.fsmonitor program) or a hook from it.
+var hardening = []string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"}
+
+// remoteTransports are the transports a git call that talks to a source may use: the ones
+// behind an https:// or ssh:// address (also host:path), a git:// address, and a folder or file://
+// address. Every other one, ext:: and fd:: and any remote helper included, is refused whatever the
+// user's git config or GIT_ALLOW_PROTOCOL say.
+var remoteTransports = []string{"https", "ssh", "git", "file"}
+
+// remoteArgs is passed to git calls that talk to a source, in addition to hardening.
+var remoteArgs = func() []string {
+	args := []string{"-c", "protocol.allow=never"}
+	for _, t := range remoteTransports {
+		args = append(args, "-c", "protocol."+t+".allow=always")
+	}
+	return args
+}()
+
+// remoteEnv is the extra environment of a git call that talks to a source. GIT_ALLOW_PROTOCOL
+// beats every protocol.* key of the git config (also a protocol.ext.allow=always that a
+// protocol.allow=never does not override), so it is always set: to remoteTransports, or to the
+// part of the user's own value that is in remoteTransports (the user may forbid more).
+func remoteEnv() []string {
+	allowed := remoteTransports
+	if list, ok := os.LookupEnv("GIT_ALLOW_PROTOCOL"); ok {
+		allowed = nil
+		for t := range strings.SplitSeq(list, ":") {
+			if slices.Contains(remoteTransports, t) {
+				allowed = append(allowed, t)
+			}
+		}
+	}
+	return []string{"GIT_PROTOCOL_FROM_USER=0", "GIT_ALLOW_PROTOCOL=" + strings.Join(allowed, ":")}
+}
+
 // runGit runs git with args (in dir when non-empty) and returns stdout and the stderr.
 func runGit(dir string, args ...string) (stdout, stderr string, err error) {
 	return runGitInput(dir, nil, args...)
@@ -105,13 +142,25 @@ func runGitInput(dir string, stdin io.Reader, args ...string) (stdout, stderr st
 	return runGitEnv(dir, stdin, nil, args...)
 }
 
+// runGitRemote runs a git call that talks to a source (ls-remote, fetch): only remoteTransports
+// are allowed.
+func runGitRemote(dir string, args ...string) (stdout, stderr string, err error) {
+	return execGit(dir, nil, remoteEnv(), remoteArgs, args)
+}
+
 // runGitEnv is runGitInput with extra environment variables.
 func runGitEnv(dir string, stdin io.Reader, extra []string, args ...string) (stdout, stderr string, err error) {
+	return execGit(dir, stdin, extra, nil, args)
+}
+
+// execGit is the one place livery starts git for its own calls: hardening, then the config
+// options in config, then args.
+func execGit(dir string, stdin io.Reader, extra, config, args []string) (stdout, stderr string, err error) {
 	gp, err := gitPath()
 	if err != nil {
 		return "", "", err
 	}
-	cmd := exec.Command(gp, args...)
+	cmd := exec.Command(gp, slices.Concat(hardening, config, args)...)
 	cmd.Dir = dir
 	cmd.Stdin = stdin
 	cmd.Env = GitEnv(append([]string{"GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1"}, extra...)...)
@@ -320,7 +369,7 @@ func Resolve(cacheDir, source, channel, retry string) (Resolved, error) {
 		if err := os.MkdirAll(repo, 0o755); err != nil {
 			return Resolved{}, exit.Environmentf("cannot create cache %s: %v; check the directory permissions, then run %s", repo, err, retry)
 		}
-		out, se, err := runGit("", "ls-remote", "--symref", "--", source)
+		out, se, err := runGitRemote("", "ls-remote", "--symref", "--", source)
 		if err != nil {
 			return Resolved{}, fetchError(gitReason(se))
 		}
@@ -363,7 +412,7 @@ func Resolve(cacheDir, source, channel, retry string) (Resolved, error) {
 		ref = "refs/tags/" + res.Tag
 	case "next":
 		if !probed {
-			refs, se, err = runGit("", "ls-remote", "--symref", "--", source, "HEAD")
+			refs, se, err = runGitRemote("", "ls-remote", "--symref", "--", source, "HEAD")
 			if err != nil {
 				return Resolved{}, exit.Environmentf("cannot read HEAD of source %s: %s; then run %s", source, gitReason(se), retry)
 			}
@@ -391,7 +440,7 @@ func Resolve(cacheDir, source, channel, retry string) (Resolved, error) {
 
 // fetchRefs mirrors the source branches and tags into a bare repository.
 func fetchRefs(repo, source string) (string, error) {
-	_, stderr, err := runGit(repo, "fetch", "--prune", "--force", "-q", "--", source,
+	_, stderr, err := runGitRemote(repo, "fetch", "--prune", "--force", "-q", "--", source,
 		"+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*")
 	return stderr, err
 }

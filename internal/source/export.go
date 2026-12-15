@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -104,7 +105,7 @@ func exportBlobs(repo string, files []exportFile, requests, retry string) error 
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(gp, "--no-replace-objects", "--git-dir", repo, "cat-file", "--batch")
+	cmd := exec.Command(gp, slices.Concat(hardening, []string{"--no-replace-objects", "--git-dir", repo, "cat-file", "--batch"})...)
 	cmd.Env = GitEnv("GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1")
 	cmd.Stdin = strings.NewReader(requests)
 	var stderr bytes.Buffer
