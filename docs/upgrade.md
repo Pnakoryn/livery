@@ -11,6 +11,9 @@
   ask you to upgrade. Do not go back to an older livery on that machine or project.
 - A plain `http://` source is refused; use `https://`. ext::, fd:: and other git transports
   are refused whatever your git configuration says.
+- Two exit codes changed, for scripts that check them: a local `--source` (or `source` key) path
+  that does not exist now exits 2 (was 3), and a layer folder or file livery cannot read, such as
+  one without read permission, now exits 3 (was 2).
 
 ## Upgrading to 0.5.0
 
