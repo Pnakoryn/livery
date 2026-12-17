@@ -324,7 +324,8 @@ func readFile(path string, roots []string, bound string) (data []byte, present, 
 	}
 	data, err = readIn(path, roots, bound)
 	if err != nil {
-		return nil, false, false, 0, exit.Environmentf("%s: cannot read: %v; check its permissions, then run livery again", path, err)
+		return nil, false, false, 0, linkAppeared(path, roots, bound, "livery",
+			exit.Environmentf("%s: cannot read: %v; check its permissions, then run livery again", path, err))
 	}
 	return data, true, false, fi.Mode(), nil
 }

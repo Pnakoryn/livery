@@ -41,6 +41,16 @@ func openAnchor(path string, roots []string, bound string) (*os.Root, string, er
 	return root, name, nil
 }
 
+// linkAppeared is the error for an operation on path that failed: the changedWhileRunning
+// Finding naming the link when a path element is now a link (os.Root refuses to follow one out
+// of its folder, so a link that appeared after the checks fails the operation), else envErr.
+func linkAppeared(path string, roots []string, bound, next string, envErr error) error {
+	if link := linkedElement(path, roots, bound); link != "" {
+		return changedWhileRunning(next, link)
+	}
+	return envErr
+}
+
 // readIn reads path through openAnchor.
 func readIn(path string, roots []string, bound string) ([]byte, error) {
 	root, name, err := openAnchor(path, roots, bound)
@@ -69,13 +79,14 @@ func writeAtomic(path string, data []byte, mode os.FileMode, r Result, check fun
 	if err := os.MkdirAll(base, 0o755); err != nil { // a harness folder not made yet
 		return exit.Environmentf("%s: cannot create the directory: %v; check its permissions, then run %s", base, err, next)
 	}
+	failed := func(err error) error { return linkAppeared(path, r.linkRoots(), r.bound(), next, err) }
 	root, name, err := openAnchor(path, r.linkRoots(), r.bound())
 	if err != nil {
-		return exit.Environmentf("%s: cannot open: %v; check its permissions, then run %s", base, err, next)
+		return failed(exit.Environmentf("%s: cannot open: %v; check its permissions, then run %s", base, err, next))
 	}
 	defer func() { _ = root.Close() }()
 	if err := root.MkdirAll(filepath.Dir(name), 0o755); err != nil {
-		return exit.Environmentf("%s: cannot create the directory: %v; check its permissions, then run %s", dir, err, next)
+		return failed(exit.Environmentf("%s: cannot create the directory: %v; check its permissions, then run %s", dir, err, next))
 	}
 	err = paths.WriteAtomicIn(root, name, data, mode, "."+filepath.Base(path)+".livery-*", check)
 	var ce *paths.CheckError
@@ -87,7 +98,7 @@ func writeAtomic(path string, data []byte, mode os.FileMode, r Result, check fun
 		if errors.As(err, &cr) {
 			err = cr.Err
 		}
-		return exit.Environmentf("%s: cannot write: %v; check its permissions, then run %s", path, err, next)
+		return failed(exit.Environmentf("%s: cannot write: %v; check its permissions, then run %s", path, err, next))
 	}
 	return nil
 }
@@ -107,7 +118,8 @@ func removeFile(path string, r Result, check func() error) error {
 		_ = root.Close()
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return exit.Environmentf("%s: cannot remove: %v; check its permissions, then run %s", path, err, r.UpdateCmd())
+		return linkAppeared(path, r.linkRoots(), r.bound(), r.UpdateCmd(),
+			exit.Environmentf("%s: cannot remove: %v; check its permissions, then run %s", path, err, r.UpdateCmd()))
 	}
 	pruneDirs(path, r.Roots, r.Project)
 	return nil

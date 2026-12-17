@@ -376,7 +376,8 @@ func applyEntries(path string, actions []Action, r Result) (created bool, err er
 	}
 	data, err := readIn(path, r.linkRoots(), r.bound())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return false, exit.Environmentf("%s: cannot read: %v; check its permissions, then run %s", path, err, r.UpdateCmd())
+		return false, linkAppeared(path, r.linkRoots(), r.bound(), r.UpdateCmd(),
+			exit.Environmentf("%s: cannot read: %v; check its permissions, then run %s", path, err, r.UpdateCmd()))
 	}
 	d, err := parseSettings(path, data, r.jsoncPaths[path])
 	if err != nil {

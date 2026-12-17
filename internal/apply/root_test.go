@@ -1,9 +1,13 @@
 package apply
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/Pnakoryn/livery/internal/exit"
 )
 
 // swapForLink returns a check that, on its first call, replaces the folder dir with a link to
@@ -23,6 +27,19 @@ func swapForLink(t *testing.T, dir, outside string) func() error {
 			t.Fatal(err)
 		}
 		return nil
+	}
+}
+
+// wantLinkFinding fails unless err is the exit 1 "changed while livery was running" Finding
+// naming link: a link that appeared during the run, not an environment error.
+func wantLinkFinding(t *testing.T, err error, link string) {
+	t.Helper()
+	var e *exit.Error
+	if !errors.As(err, &e) || e.Code != exit.Finding {
+		t.Fatalf("want a Finding, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "changed while livery was running: "+link+";") {
+		t.Fatalf("message %q does not name %s", err.Error(), link)
 	}
 }
 
@@ -47,9 +64,8 @@ func TestWriteDoesNotFollowLinkMadeDuringRun(t *testing.T) {
 			check := swapForLink(t, filepath.Join(harness, "skills"), outside)
 			before := snapshot(t, outside)
 
-			if err := writeAtomic(path, []byte("x"), 0o644, r, check); err == nil {
-				t.Fatal("write through a link made during the run succeeded")
-			}
+			err := writeAtomic(path, []byte("x"), 0o644, r, check)
+			wantLinkFinding(t, err, filepath.Join(harness, "skills"))
 			if got := snapshot(t, outside); got != before {
 				t.Fatalf("wrote outside the root:\n%s\nwant\n%s", got, before)
 			}
@@ -74,9 +90,7 @@ func TestReadAndRemoveDoNotFollowLinkOutOfRoot(t *testing.T) {
 	if _, err := readIn(path, r.linkRoots(), r.bound()); err == nil {
 		t.Fatal("read through a link out of the project succeeded")
 	}
-	if err := removeFile(path, r, nil); err == nil {
-		t.Fatal("remove through a link out of the project succeeded")
-	}
+	wantLinkFinding(t, removeFile(path, r, nil), filepath.Join(project, ".h"))
 	if _, err := os.Stat(filepath.Join(outside, "f.json")); err != nil {
 		t.Fatalf("the file outside the project is gone: %v", err)
 	}
