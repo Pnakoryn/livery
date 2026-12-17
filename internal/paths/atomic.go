@@ -18,7 +18,8 @@ func (e *CheckError) Error() string { return e.Err.Error() }
 func (e *CheckError) Unwrap() error { return e.Err }
 
 // WriteAtomic writes data to a temporary file next to path (named after pattern, see
-// os.CreateTemp), syncs it, and renames it over path with the given mode. The directory of path
+// os.CreateTemp), syncs it, renames it over path with the given mode and syncs the directory
+// (syncDir). The directory of path
 // must exist. check, when not nil, runs right before the rename; its error comes back as a
 // *CheckError. The temporary file is removed on failure. Other errors are the raw I/O errors,
 // a *CreateError when the temporary file cannot be created.
@@ -46,5 +47,20 @@ func WriteAtomic(path string, data []byte, mode os.FileMode, pattern string, che
 	if werr == nil {
 		werr = os.Rename(tmp.Name(), path)
 	}
+	if werr == nil {
+		syncDir(filepath.Dir(path))
+	}
 	return werr
+}
+
+// syncDir makes a rename in dir durable: without it, after a power loss the lock can be on disk
+// while a file it records is not. Best effort: the rename is done, and some file systems refuse
+// to sync a folder.
+func syncDir(dir string) {
+	d, err := os.Open(dir)
+	if err != nil {
+		return
+	}
+	_ = d.Sync()
+	_ = d.Close()
 }
