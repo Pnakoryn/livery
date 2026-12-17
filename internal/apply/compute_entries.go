@@ -81,7 +81,8 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 	blockedPaths := map[string]bool{}
 	absent := map[string]bool{} // shared files that do not exist yet
 	// onDisk reads the entry; blocked is true when the shared file's path is a directory or
-	// sits under a regular file: livery writes nothing there, the place is the user's.
+	// another non-regular file (a FIFO), or sits under a regular file: livery writes nothing
+	// there, the place is the user's.
 	onDisk := func(id entryID, kind adapter.ListKind) (v json.RawMessage, ok, blocked bool, err error) {
 		if blockedPaths[id.path] {
 			return nil, false, true, nil
@@ -96,7 +97,7 @@ func computeEntries(plans []adapter.Plan, old lock.Lock, scope lock.Scope, res *
 			case errors.Is(err, syscall.ENOTDIR):
 				blockedPaths[id.path] = true
 				return nil, false, true, nil
-			case err == nil && fi.IsDir():
+			case err == nil && !fi.Mode().IsRegular(): // a folder, or a FIFO a read would block on
 				blockedPaths[id.path] = true
 				return nil, false, true, nil
 			}
