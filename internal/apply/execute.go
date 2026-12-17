@@ -84,9 +84,9 @@ func Execute(r Result) (lock.Lock, error) {
 			if a.Exec {
 				mode = 0o755
 			}
-			err = writeAtomic(a.Path, a.New, mode, r.UpdateCmd(), check)
+			err = writeAtomic(a.Path, a.New, mode, r, check)
 		case Remove:
-			err = removeFile(a.Path, r.Roots, r.Project, r.UpdateCmd(), check)
+			err = removeFile(a.Path, r, check)
 		case SetEntry, UnsetEntry:
 			var made bool
 			made, err = applyEntries(a.Path, entries[a.Path], r)
@@ -300,7 +300,7 @@ func readDoc(path string, r Result) *Doc {
 	case err != nil, !fi.Mode().IsRegular():
 		return nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := readIn(path, r.linkRoots(), r.bound())
 	if err != nil {
 		return nil
 	}
@@ -374,7 +374,7 @@ func applyEntries(path string, actions []Action, r Result) (created bool, err er
 	default:
 		return false, exit.Environmentf("%s: cannot read: %v; check its permissions, then run %s", path, err, r.UpdateCmd())
 	}
-	data, err := os.ReadFile(path)
+	data, err := readIn(path, r.linkRoots(), r.bound())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, exit.Environmentf("%s: cannot read: %v; check its permissions, then run %s", path, err, r.UpdateCmd())
 	}
@@ -400,12 +400,12 @@ func applyEntries(path string, actions []Action, r Result) (created bool, err er
 		if err != nil {
 			return false, exit.Findingf("%s: cannot edit JSONC (%v); fix the file, then run %s", path, err, r.UpdateCmd())
 		}
-		return false, writeAtomic(path, output, mode, r.UpdateCmd(), nil)
+		return false, writeAtomic(path, output, mode, r, nil)
 	}
 	if empty && r.createdByLivery(path) {
-		return false, removeFile(path, r.Roots, r.Project, r.UpdateCmd(), nil)
+		return false, removeFile(path, r, nil)
 	}
-	if err := writeAtomic(path, d.Bytes(), mode, r.UpdateCmd(), nil); err != nil {
+	if err := writeAtomic(path, d.Bytes(), mode, r, nil); err != nil {
 		return false, err
 	}
 	return missing, nil

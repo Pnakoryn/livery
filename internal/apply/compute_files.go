@@ -322,7 +322,7 @@ func readFile(path string, roots []string, bound string) (data []byte, present, 
 	case !fi.Mode().IsRegular():
 		return nil, false, true, 0, nil
 	}
-	data, err = os.ReadFile(path)
+	data, err = readIn(path, roots, bound)
 	if err != nil {
 		return nil, false, false, 0, exit.Environmentf("%s: cannot read: %v; check its permissions, then run livery again", path, err)
 	}

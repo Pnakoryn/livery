@@ -1,8 +1,13 @@
 package paths
 
 import (
+	"errors"
+	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 )
 
 // CreateError is returned by WriteAtomic when the temporary file cannot be created.
@@ -17,18 +22,30 @@ type CheckError struct{ Err error }
 func (e *CheckError) Error() string { return e.Err.Error() }
 func (e *CheckError) Unwrap() error { return e.Err }
 
-// WriteAtomic writes data to a temporary file next to path (named after pattern, see
-// os.CreateTemp), syncs it, renames it over path with the given mode and syncs the directory
-// (syncDir). The directory of path
-// must exist. check, when not nil, runs right before the rename; its error comes back as a
-// *CheckError. The temporary file is removed on failure. Other errors are the raw I/O errors,
-// a *CreateError when the temporary file cannot be created.
+// WriteAtomic is WriteAtomicIn with a root opened at the directory of path.
 func WriteAtomic(path string, data []byte, mode os.FileMode, pattern string, check func() error) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), pattern)
+	root, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return &CreateError{err}
 	}
-	defer func() { _ = os.Remove(tmp.Name()) }() // no-op after a successful rename
+	defer func() { _ = root.Close() }()
+	return WriteAtomicIn(root, filepath.Base(path), data, mode, pattern, check)
+}
+
+// WriteAtomicIn writes data to a temporary file next to name (named after pattern, whose last
+// "*" is replaced by a random string, as with os.CreateTemp), syncs it, renames it over name with
+// the given mode and syncs the directory (syncDir). Every step goes through root, so nothing is
+// written outside it, also not through a link that appears during the run. The directory of name
+// must exist. check, when not nil, runs right before the rename; its error comes back as a
+// *CheckError. The temporary file is removed on failure. Other errors are the raw I/O errors,
+// a *CreateError when the temporary file cannot be created.
+func WriteAtomicIn(root *os.Root, name string, data []byte, mode os.FileMode, pattern string, check func() error) error {
+	dir := filepath.Dir(name)
+	tmp, tmpName, err := createTemp(root, dir, pattern)
+	if err != nil {
+		return &CreateError{err}
+	}
+	defer func() { _ = root.Remove(tmpName) }() // no-op after a successful rename
 	_, werr := tmp.Write(data)
 	if werr == nil {
 		werr = tmp.Chmod(mode)
@@ -45,19 +62,36 @@ func WriteAtomic(path string, data []byte, mode os.FileMode, pattern string, che
 		}
 	}
 	if werr == nil {
-		werr = os.Rename(tmp.Name(), path)
+		werr = root.Rename(tmpName, name)
 	}
 	if werr == nil {
-		syncDir(filepath.Dir(path))
+		syncDir(root, dir)
 	}
 	return werr
+}
+
+// createTemp creates a new file in dir below root, named after pattern as os.CreateTemp does.
+func createTemp(root *os.Root, dir, pattern string) (*os.File, string, error) {
+	prefix, suffix, found := strings.CutLast(pattern, "*")
+	if !found {
+		prefix, suffix = pattern, ""
+	}
+	for range 10000 {
+		name := filepath.Join(dir, prefix+strconv.FormatUint(rand.Uint64(), 36)+suffix)
+		f, err := root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		return f, name, err
+	}
+	return nil, "", &fs.PathError{Op: "createtemp", Path: filepath.Join(dir, pattern), Err: fs.ErrExist}
 }
 
 // syncDir makes a rename in dir durable: without it, after a power loss the lock can be on disk
 // while a file it records is not. Best effort: the rename is done, and some file systems refuse
 // to sync a folder.
-func syncDir(dir string) {
-	d, err := os.Open(dir)
+func syncDir(root *os.Root, dir string) {
+	d, err := root.Open(dir)
 	if err != nil {
 		return
 	}
