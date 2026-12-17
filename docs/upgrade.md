@@ -1,13 +1,16 @@
 # Livery upgrade notes
 
-## Upgrading to 0.7.0
+## Upgrading to 0.7.1
+
+0.7.0 was never released: its tag points at a commit that is not on `main`, so the release
+workflow refused it. Do not install `v0.7.0`; use 0.7.1.
 
 - uninstall (and an update that drops the last MCP server) no longer deletes a shared JSON file
   livery did not create, such as the `~/.kiro/settings/mcp.json` Kiro writes itself; it keeps the
   file with the emptied key. The lock now records which of these files livery created (lock
   schema 5). A file created under 0.6.0 or older is not recorded, so it is kept too; delete it
   yourself if you want it gone.
-- After a run of 0.7.0 that creates such a file, livery 0.6.0 and older cannot read the lock and
+- After a run of 0.7.1 that creates such a file, livery 0.6.0 and older cannot read the lock and
   ask you to upgrade. Do not go back to an older livery on that machine or project.
 - A plain `http://` source is refused; use `https://`. ext::, fd:: and other git transports
   are refused whatever your git configuration says.
@@ -17,7 +20,7 @@
 - `layer_scopes` in livery.json is read strictly: a key other than `base` and `teams` (such as
   `Base`) and a key or team given twice are refused with exit 2, in `check`, `setup` and
   `update`. Run `livery check` on the shared repository before you move its CI or its team to
-  0.7.0.
+  0.7.1.
 - A run also locks the folder of its lock (`~/.config/livery/`, or the project root), so a
   second `setup`, `update` or `uninstall` of the same install exits 3 even when it uses another
   `XDG_CACHE_HOME`.
