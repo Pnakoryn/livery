@@ -1,13 +1,17 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 
+	"github.com/Pnakoryn/livery/internal/config"
+	"github.com/Pnakoryn/livery/internal/engine"
 	"github.com/Pnakoryn/livery/internal/engine/enginetest"
+	"github.com/Pnakoryn/livery/internal/exit"
 	"github.com/Pnakoryn/livery/internal/paths"
 )
 
@@ -153,5 +157,43 @@ func TestRunLockNoConfigFolder(t *testing.T) {
 	}
 	if _, err := os.Stat(paths.ConfigDir(env)); !os.IsNotExist(err) {
 		t.Errorf("config folder: %v, want it not created", err)
+	}
+}
+
+// A run that read the config before another run saved a new one stops once it holds the run
+// lock instead of applying the old config (#111).
+func TestRunStopsWhenConfigChangedBeforeLock(t *testing.T) {
+	t.Parallel()
+	src := enginetest.Source(t, files("skill v1\n"), "v0.1.0")
+	env := enginetest.Env(t)
+	writeConfig(t, env, src)
+	loaded := configSnapshot(env)
+	cfg, _, err := config.Load(paths.ConfigFile(env), "livery setup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another run's setup saves a new config.
+	if err := (config.Config{Source: src, Channel: "stable", Harnesses: []string{"claude"}}).Save(paths.ConfigFile(env)); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	_, err = prepareChange(&engine.Fetcher{}, "update", cfg, loaded, false, false, false, &out, env)
+	var e *exit.Error
+	if !errors.As(err, &e) || e.Code != exit.Environment || !hasAll(e.Message, paths.ConfigFile(env), "changed after this run read it", "livery update") {
+		t.Fatalf("err %v, want exit 3 naming the config", err)
+	}
+	// setup names its choices as flags, so an interactive run is not asked again.
+	_, err = prepareChange(&engine.Fetcher{}, "setup", cfg, loaded, false, false, false, &out, env)
+	if err == nil || !strings.Contains(err.Error(), "run livery setup --source "+src+` --harness kiro --team "" again`) {
+		t.Fatalf("setup: %v", err)
+	}
+	for _, p := range []string{filepath.Join(env.Home, ".kiro"), paths.LockFile(env)} {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Errorf("%s: %v, want nothing written", p, err)
+		}
+	}
+	// The lock was given back: the next run goes ahead, with the new config.
+	if code, out, errs := runUpdate(t, env); code != 0 || !exists(filepath.Join(env.Home, ".claude", "skills", "review", "SKILL.md")) {
+		t.Errorf("update: exit %d: %s%s", code, out, errs)
 	}
 }

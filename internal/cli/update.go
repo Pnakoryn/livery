@@ -31,6 +31,7 @@ func update(args []string, stdout io.Writer, env adapter.Env) error {
 	}
 	projectNote(stdout, env, "update")
 	path := paths.ConfigFile(env)
+	loaded := configSnapshot(env)
 	cfg, found, err := config.Load(path, "livery setup"+projectArg(env))
 	if err != nil {
 		return err
@@ -41,7 +42,7 @@ func update(args []string, stdout io.Writer, env adapter.Env) error {
 	if err := cfg.Validate(path, engine.Names(), "livery setup"+projectArg(env)); err != nil {
 		return err
 	}
-	c, err := prepareChange(&engine.Fetcher{Retry: "livery update" + projectArg(env)}, "update", cfg, *plan, *adopt, *strict, stdout, env)
+	c, err := prepareChange(&engine.Fetcher{Retry: "livery update" + projectArg(env)}, "update", cfg, loaded, *plan, *adopt, *strict, stdout, env)
 	if err != nil || *plan {
 		return err
 	}
