@@ -125,6 +125,11 @@ is safe: the next run that fetches (`setup`, `update`, `list`, `doctor`) fetches
 repository again. `livery list --installed` never fetches: it exits 3 when the installed release is
 not in the cache; run `livery update` first.
 
+Only one `setup`, `update` or `uninstall` writes at a time: each run locks the cache's `run.lock`
+and the folder of its lock (`~/.config/livery/`, or the project root). A second run exits 3
+naming the locked path; `--plan`, `list` and `doctor` take no lock. Runs with different
+`XDG_CACHE_HOME` folders still exclude each other when they write the same lock.
+
 ## Paths per harness
 
 On the machine:
