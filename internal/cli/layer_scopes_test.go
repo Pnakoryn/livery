@@ -73,10 +73,60 @@ func TestLayerScopesProject(t *testing.T) {
 	if strings.Contains(out, "base") {
 		t.Errorf("list --installed shows base items the project does not have:\n%s", out)
 	}
-	// list shows what this scope can install: no base, no machine-only team.
+	// list shows the items this scope can install; base and the machine-only team are named
+	// with their scope and the setup that installs them, without their items (#94).
 	_, out, _ = runCLI(t, env, "", false, "list", "--project")
-	if strings.Contains(out, "instruction  go\n") || strings.Contains(out, "team ops") || !hasAll(out, "team proj", "team web") {
+	if strings.Contains(out, "instruction  go\n") || strings.Contains(out, "instruction  ops\n") || !hasAll(out, "team proj *", "team web *") {
 		t.Errorf("list --project:\n%s", out)
+	}
+}
+
+// list marks each layer layer_scopes limits, and names a layer the scope cannot install
+// instead of leaving it out (#94).
+func TestListNamesEachLayersScope(t *testing.T) {
+	t.Parallel()
+	src := scopedBundle(t, scopes)
+	env := enginetest.Env(t)
+	code, out, errs := runList(t, env, "--source", src)
+	if code != 0 {
+		t.Fatalf("list: exit %d: %s%s", code, out, errs)
+	}
+	_, layers, _ := strings.Cut(out, "\n")
+	const machine = `  base  (machine only)
+    instruction  go
+    mcp          github
+    skill        review
+  team ops  (machine only)
+    instruction  ops
+  team proj  (project only)
+    installs only in a project: livery setup --project with a --team for every team the project should have, proj included
+  team web
+    instruction  web
+`
+	if layers != machine {
+		t.Errorf("list:\n%s\nwant:\n%s", layers, machine)
+	}
+
+	env, _ = projEnv(t)
+	if code, out, errs := runSetup(t, env, "", false, "--project", "--source", src, "--channel", "stable", "--harness", "kiro", "--team", "proj"); code != 0 {
+		t.Fatalf("setup --project: exit %d: %s%s", code, out, errs)
+	}
+	code, out, errs = runList(t, env, "--project")
+	if code != 0 {
+		t.Fatalf("list --project: exit %d: %s%s", code, out, errs)
+	}
+	_, layers, _ = strings.Cut(out, "\n")
+	const project = `  base  (machine only)
+    installs only on a machine: livery setup
+  team ops  (machine only)
+    installs only on a machine: livery setup with a --team for every team the machine should have, ops included
+  team proj *  (project only)
+    instruction  proj
+  team web
+    instruction  web
+`
+	if layers != project {
+		t.Errorf("list --project:\n%s\nwant:\n%s", layers, project)
 	}
 }
 

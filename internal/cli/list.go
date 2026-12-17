@@ -68,15 +68,44 @@ func list(args []string, stdout io.Writer, env adapter.Env) error {
 		return err
 	}
 	_, _ = fmt.Fprintf(stdout, "%s %s (%s)\n", cat.Resolved.Source, tagLabel(cat.Resolved.Tag), source.ShortCommit(cat.Resolved.Commit))
-	printLayer(stdout, "base", cat.Base)
+	printScopedLayer(stdout, env, "base", "", cat.BaseOnly, cat.Base)
 	for _, t := range cat.Teams {
 		head := "team " + t.Name
 		if slices.Contains(cfg.Teams, t.Name) {
 			head += " *"
 		}
-		printLayer(stdout, head, t.Items)
+		printScopedLayer(stdout, env, head, t.Name, t.Only, t.Items)
 	}
 	return nil
+}
+
+// printScopedLayer prints a layer of the source with the one scope layer_scopes limits it to
+// (only: "" for both). A layer env's scope cannot install shows that scope and the setup that
+// installs it instead of its items. team is "" for base.
+func printScopedLayer(w io.Writer, env adapter.Env, heading, team, only string, items []content.Item) {
+	if only == "" {
+		printLayer(w, heading, items)
+		return
+	}
+	_, _ = fmt.Fprintf(w, "  %s  (%s only)\n", heading, only)
+	here := content.MachineScope
+	if env.Project != "" {
+		here = content.ProjectScope
+	}
+	if only == here {
+		printItems(w, items)
+		return
+	}
+	cmd, where, what := "livery setup", "on a machine", "the machine"
+	if only == content.ProjectScope {
+		cmd, where, what = "livery setup --project", "in a project", "the project"
+	}
+	if team == "" {
+		_, _ = fmt.Fprintf(w, "    installs only %s: %s\n", where, cmd)
+		return
+	}
+	// --team replaces the saved teams, so the hint asks for all of them.
+	_, _ = fmt.Fprintf(w, "    installs only %s: %s with a --team for every team %s should have, %s included\n", where, cmd, what, team)
 }
 
 // tagLabel shows a release tag; an empty tag (the next channel) is "next".
@@ -89,6 +118,10 @@ func tagLabel(tag string) string {
 
 func printLayer(w io.Writer, heading string, items []content.Item) {
 	_, _ = fmt.Fprintf(w, "  %s\n", heading)
+	printItems(w, items)
+}
+
+func printItems(w io.Writer, items []content.Item) {
 	if len(items) == 0 {
 		_, _ = fmt.Fprintln(w, "    (empty)")
 		return

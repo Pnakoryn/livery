@@ -139,6 +139,11 @@ source, and marks the teams you chose with ` *`. `livery list --source <address>
 shows a shared repository without a config. Without `--installed` it shows what the shared
 repository offers, not what is installed.
 
+A layer the shared repository limits to one scope says so: `team web-app  (project only)`. A
+layer the scope you list cannot install shows the command that installs it instead of its
+items, such as `installs only in a project: livery setup --project with a --team for every team
+the project should have, web-app included` in a machine listing.
+
 ```console
 $ livery list
 /home/you/team-setup v0.2.0 (44a2de2c5ef0)

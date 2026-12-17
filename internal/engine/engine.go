@@ -635,12 +635,17 @@ func undeclaredCombination(declared [][]string, teams []string) string {
 type TeamItems struct {
 	Name  string
 	Items []content.Item
+	// Only is the one scope layer_scopes limits the team to, or "" when it installs in both.
+	// A team limited to the other scope than env's has no Items: it is not loaded.
+	Only string
 }
 
 // SourceCatalog is what a source offers: its base items and the items of every team.
 type SourceCatalog struct {
 	Resolved source.Resolved
 	Base     []content.Item
+	// BaseOnly is the one scope layer_scopes limits base to, or "" when it installs in both.
+	BaseOnly string
 	// Teams are in name order.
 	Teams []TeamItems
 }
@@ -663,19 +668,21 @@ func Catalog(env adapter.Env, address, channel, retry string) (SourceCatalog, er
 	if err != nil {
 		return c, err
 	}
-	// Only what env's scope can install (layer_scopes).
-	if c.Base, err = loadScopedBase(dir, manifest.LayerScopes, env); err != nil {
+	// Items only of what env's scope can install (layer_scopes); a layer of the other scope is
+	// named with its scope.
+	ls := manifest.LayerScopes
+	c.BaseOnly = ls.Only("")
+	if c.Base, err = loadScopedBase(dir, ls, env); err != nil {
 		return c, err
 	}
 	for _, t := range teams {
-		if !manifest.LayerScopes.InScope(t, scopeOf(env)) {
-			continue
+		ti := TeamItems{Name: t, Only: ls.Only(t)}
+		if ls.InScope(t, scopeOf(env)) {
+			if ti.Items, err = loadDir(filepath.Join(dir, "teams", t), "team:"+t, "livery update"); err != nil {
+				return c, err
+			}
 		}
-		its, err := loadDir(filepath.Join(dir, "teams", t), "team:"+t, "livery update")
-		if err != nil {
-			return c, err
-		}
-		c.Teams = append(c.Teams, TeamItems{Name: t, Items: its})
+		c.Teams = append(c.Teams, ti)
 	}
 	return c, nil
 }
