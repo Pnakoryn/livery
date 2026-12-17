@@ -102,11 +102,39 @@ func Check(env adapter.Env, dir, version string) []CheckLine {
 		layerItems = append(layerItems, t.items...)
 	}
 	literals := mcpLiterals(layerItems)
-	teamItems := make([][]content.Item, len(teams))
-	for i, t := range teams {
-		teamItems[i] = t.items
+	// With layer_scopes, each scope looks only at the layers that install there; without it, one
+	// pass looks at everything ("" is in every layer's scope).
+	ls := manifest.LayerScopes
+	scopes := []string{""}
+	if ls.Declared() {
+		scopes = nil
+		for _, s := range []string{machineScope, projectScope} {
+			// Only known scopes: a supported_scopes with a typo is already a manifest finding.
+			if manifest.SupportedScopes == nil || slices.Contains(manifest.SupportedScopes, s) {
+				scopes = append(scopes, s)
+			}
+		}
 	}
-	oneHarness := oneHarnessServers(base, teamItems, supportedHarnesses)
+	inScope := func(team, scope string) bool { return scope == "" || ls.InScope(team, scope) }
+	// A server is shared when base or the team's layer ships it in a scope where both install.
+	var oneHarness []CheckLine
+	for _, scope := range scopes {
+		var scopeBase []content.Item
+		if inScope("", scope) {
+			scopeBase = base
+		}
+		var teamItems [][]content.Item
+		for _, t := range teams {
+			if inScope(t.name, scope) {
+				teamItems = append(teamItems, t.items)
+			}
+		}
+		for _, l := range oneHarnessServers(scopeBase, teamItems, supportedHarnesses) {
+			if !slices.Contains(oneHarness, l) {
+				oneHarness = append(oneHarness, l)
+			}
+		}
+	}
 
 	// 3. render
 	names := Names()
@@ -125,15 +153,26 @@ func Check(env adapter.Env, dir, version string) []CheckLine {
 	if baseOK {
 		base = scan(base)
 	}
-	var teamLayers [][]content.Item
+	// Teams overlap only when they install in a scope together.
+	var overlaps []string
+	for _, scope := range scopes {
+		var teamLayers [][]content.Item
+		for _, t := range teams {
+			if inScope(t.name, scope) {
+				teamLayers = append(teamLayers, t.items)
+			}
+		}
+		for _, owners := range content.TeamOverlaps(teamLayers) {
+			if !slices.Contains(overlaps, owners) {
+				overlaps = append(overlaps, owners)
+				add("info", "team overlap", owners+": these teams define the same item", "")
+			}
+		}
+	}
 	for i := range teams {
 		t := &teams[i]
-		teamLayers = append(teamLayers, t.items)
 		t.items = scan(t.items)
 		byName[t.name] = t.items
-	}
-	for _, owners := range content.TeamOverlaps(teamLayers) {
-		add("info", "team overlap", owners+": these teams define the same item", "")
 	}
 
 	type scenario struct {
@@ -170,29 +209,16 @@ func Check(env adapter.Env, dir, version string) []CheckLine {
 			combos = append(combos, combination{names, layers})
 		}
 	}
-	ls := manifest.LayerScopes
 	for _, name := range ls.ScopeNames() {
 		if !teamDirs[name] {
 			add("finding", "manifest", fmt.Sprintf("livery.json: layer_scopes lists team %q, which is not in teams/", name),
 				"fix teams/"+name+" or edit livery.json, then run livery check")
 		}
 	}
-	// With layer_scopes, each scope renders only the layers that install there; without it, one
-	// pass renders everything ("" is in every layer's scope).
-	scopes := []string{""}
-	if ls.Declared() {
-		scopes = nil
-		for _, s := range []string{machineScope, projectScope} {
-			// Only known scopes: a supported_scopes with a typo is already a manifest finding.
-			if manifest.SupportedScopes == nil || slices.Contains(manifest.SupportedScopes, s) {
-				scopes = append(scopes, s)
-			}
-		}
-	}
 	combinations := 0
 	together := make([]bool, len(combos))
 	for _, scope := range scopes {
-		in := func(team string) bool { return scope == "" || ls.InScope(team, scope) }
+		in := func(team string) bool { return inScope(team, scope) }
 		prefix := ""
 		if scope != "" {
 			prefix = "in " + scope + " scope, "

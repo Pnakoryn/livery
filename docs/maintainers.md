@@ -248,8 +248,12 @@ A manifest can declare a minimum Livery release and restrict its install targets
   (base kept to machines and no team selected) is refused too. Each scope's list must be within
   `supported_scopes`, and `livery check` renders each scope with only the layers that install
   there: clashes are checked within a scope, and a `team_combinations` entry whose teams never
-  share a scope is a finding. A layer listed for both scopes is installed twice by design, once
+  share a scope is a finding; its team overlap and one-harness server lines also look at one
+  scope at a time. A layer listed for both scopes is installed twice by design, once
   per scope; the scopes stay independent (see [developers.md](developers.md#machine-and-project)).
+  The keys are exact and appear once: `Base` or a team listed twice is refused. When base
+  installs only in the other scope, `setup`, `update` and `doctor` say so: on a machine always,
+  in a project while the machine has no livery install from the same shared repository.
 - `supported_harnesses` lists harness names accepted by `livery setup --harness`. Every selected
   harness must be in the list. Setup uses its usual selection rules, so pass `--harness` explicitly
   if automatic discovery selects an unsupported harness.

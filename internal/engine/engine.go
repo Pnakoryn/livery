@@ -66,6 +66,9 @@ type Prepared struct {
 	Result apply.Result
 	// Notes are the adapters' notes of every plan, in adapter order.
 	Notes []string
+	// ScopeNote says that base installs only in the other scope, when that leaves this install
+	// without it (otherScopeNote); "" otherwise.
+	ScopeNote string
 	// Unset lists, per MCP server in item order, the ${NAME} references whose variable is empty
 	// in the environment. Servers without such names are not listed.
 	Unset []UnsetVars
@@ -603,6 +606,7 @@ func prepareSource(f *Fetcher, env adapter.Env, p *Prepared, old lock.Lock, vers
 		return nil, nil, exit.Usagef("layer_scopes in livery.json installs base only %s and no team is selected, so this %s install would write nothing; choose a team: livery setup%s --team <team>",
 			where, scopeOf(env), apply.ProjectArg(env.Project))
 	}
+	p.ScopeNote = otherScopeNote(manifest.LayerScopes, env, cfg.Source)
 	var teams [][]content.Item
 	for _, t := range cfg.Teams {
 		its, err := loadDir(filepath.Join(dir, "teams", t), "team:"+t, "livery update")
@@ -612,6 +616,30 @@ func prepareSource(f *Fetcher, env adapter.Env, p *Prepared, old lock.Lock, vers
 		teams = append(teams, its)
 	}
 	return base, teams, nil
+}
+
+// otherScopeNote is the note for a base that layer_scopes keeps out of env's scope: on a machine
+// always (its projects are not known here), in a project only while this machine has no livery
+// install from src (one has base). "" when base installs in env's scope.
+func otherScopeNote(ls content.LayerScopes, env adapter.Env, src string) string {
+	if ls.InScope("", scopeOf(env)) {
+		return ""
+	}
+	if env.Project == "" {
+		return "base installs only in a project (layer_scopes in livery.json), so this machine gets only its teams; in each repository that should have base, run livery setup --project"
+	}
+	machine := env
+	machine.Project = ""
+	const head = "base installs only on a machine (layer_scopes in livery.json) and "
+	l, found, err := lock.ReadIn(paths.LockFile(machine), lock.ScopeOf(machine))
+	switch {
+	case err == nil && found && l.Source == src:
+		return ""
+	case err == nil && found:
+		// setup --source would move the machine install to src: only name the mismatch.
+		return head + "this machine's livery install is from " + l.Source + ", so this project gets only its teams of " + src
+	}
+	return head + "this machine has no livery install, so this project gets only its teams; install base with livery setup --source " + src
 }
 
 // undeclaredCombination is the note for a selection of two or more teams that is none of the

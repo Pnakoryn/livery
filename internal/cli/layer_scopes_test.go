@@ -214,3 +214,52 @@ func TestCheckLayerScopes(t *testing.T) {
 		})
 	}
 }
+
+// A project install whose base is limited to machines says so, in setup and doctor, while this
+// machine has no livery install from the same source; once it has one, nothing is said (#93).
+func TestLayerScopesProjectNamesMachineBase(t *testing.T) {
+	t.Parallel()
+	src := scopedBundle(t, scopes)
+	env, _ := projEnv(t)
+	const head = "base installs only on a machine (layer_scopes in livery.json) and "
+	note := head + "this machine has no livery install, so this project gets only its teams; install base with livery setup --source " + src
+	code, out, errs := runSetup(t, env, "", false, "--project", "--source", src, "--channel", "stable", "--harness", "kiro", "--team", "proj")
+	if code != 0 || strings.Count(out, "note    "+note+"\n") != 1 {
+		t.Fatalf("setup --project: exit %d, want the note once: %s%s", code, out, errs)
+	}
+	if code, out, errs := runDoctor(t, env, "--project"); code != 0 || !strings.Contains(out, "info     scope: "+note+"\n") {
+		t.Errorf("doctor --project: exit %d, want the scope line: %s%s", code, out, errs)
+	}
+
+	// A machine install from another source does not have this base: say so, without a
+	// setup --source that would move the machine install.
+	other := enginetest.Source(t, files("skill v1\n"), "v0.1.0")
+	if code, out, errs := runSetup(t, env, "", false, "--source", other, "--harness", "kiro"); code != 0 {
+		t.Fatalf("setup other: exit %d: %s%s", code, out, errs)
+	}
+	code, out, errs = runUpdate(t, env, "--project")
+	if want := head + "this machine's livery install is from " + other + ", so this project gets only its teams of " + src; code != 0 || !strings.Contains(out, "note    "+want+"\n") {
+		t.Errorf("update --project: exit %d, want %q: %s%s", code, want, out, errs)
+	}
+
+	if code, out, errs := runSetup(t, env, "", false, "--source", src, "--harness", "kiro"); code != 0 {
+		t.Fatalf("setup: exit %d: %s%s", code, out, errs)
+	}
+	if code, out, errs := runUpdate(t, env, "--project"); code != 0 || strings.Contains(out, "base installs only") {
+		t.Errorf("update --project after a machine install: exit %d, want 0 and no note: %s%s", code, out, errs)
+	}
+	if code, out, errs := runDoctor(t, env, "--project"); code != 0 || strings.Contains(out, "scope:") {
+		t.Errorf("doctor --project after a machine install: exit %d, want 0 and no scope line: %s%s", code, out, errs)
+	}
+}
+
+// A machine install whose base is limited to projects says so.
+func TestLayerScopesMachineNamesProjectBase(t *testing.T) {
+	t.Parallel()
+	src := scopedBundle(t, `, "layer_scopes": {"base": ["project"]}`)
+	env := enginetest.Env(t)
+	code, out, errs := runSetup(t, env, "", false, "--source", src, "--harness", "kiro", "--team", "web")
+	if code != 0 || !strings.Contains(out, "note    base installs only in a project (layer_scopes in livery.json), so this machine gets only its teams; in each repository that should have base, run livery setup --project\n") {
+		t.Errorf("setup: exit %d: %s%s", code, out, errs)
+	}
+}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -486,5 +487,32 @@ func TestCheckAndStrictSetupRejectFileDirectoryCollision(t *testing.T) {
 	entries, err := os.ReadDir(project)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("strict setup wrote to the project: %v, %v", entries, err)
+	}
+}
+
+// Teams that layer_scopes keeps in different scopes are never installed together, so they do
+// not overlap; teams that share a scope still do (#93).
+func TestCheckTeamOverlapPerScope(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"teams/api/instructions/style.md": "API style\n",
+		"teams/web/instructions/style.md": "Web style\n",
+	}
+	for name, c := range map[string]struct {
+		scopes   string
+		overlaps int
+	}{
+		"apart":    {`{"teams": {"api": ["machine"], "web": ["project"]}}`, 0},
+		"together": {`{"teams": {"api": ["machine", "project"], "web": ["project"]}}`, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := maps.Clone(files)
+			f["livery.json"] = `{"schema": 1, "supported_scopes": ["machine", "project"], "layer_scopes": ` + c.scopes + `}`
+			code, out := runCheck(t, enginetest.Source(t, f, "v0.1.0"))
+			if code != 0 || strings.Count(out, "team overlap") != c.overlaps {
+				t.Errorf("exit %d, want %d team overlap line(s):\n%s", code, c.overlaps, out)
+			}
+		})
 	}
 }
