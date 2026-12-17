@@ -72,3 +72,86 @@ func TestRunLock(t *testing.T) {
 		t.Errorf("run.lock removed: %v", err)
 	}
 }
+
+// holdFlock takes an exclusive flock on path (a file or a folder) the way another run would.
+func holdFlock(t *testing.T, path string) {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A run that writes the same machine install excludes another one even when the other run has
+// its own XDG_CACHE_HOME (#99): the folder of lock.json is locked too.
+func TestRunLockSameInstallDifferentCache(t *testing.T) {
+	t.Parallel()
+	src := enginetest.Source(t, files("skill v1\n"), "v0.1.0")
+	env := enginetest.Env(t)
+	writeConfig(t, env, src)
+	if code, out, errs := runUpdate(t, env); code != 0 {
+		t.Fatalf("update: exit %d: %s%s", code, out, errs)
+	}
+	dir := filepath.Dir(paths.LockFile(env))
+	holdFlock(t, dir)
+
+	cache := t.TempDir()
+	other := env
+	other.Getenv = func(k string) string {
+		if k == "XDG_CACHE_HOME" {
+			return cache
+		}
+		return env.Getenv(k)
+	}
+	before := tree(t, env.Home)
+	if code, out, errs := runUpdate(t, other); code != 3 || !hasAll(errs, dir, "in progress", "livery update") {
+		t.Errorf("update: exit %d: %s%s", code, out, errs)
+	}
+	if code, _, errs := runUninstall(t, other); code != 3 || !hasAll(errs, dir, "in progress", "livery uninstall") {
+		t.Errorf("uninstall: exit %d: %s", code, errs)
+	}
+	if after := tree(t, env.Home); !equal(before, after) {
+		t.Errorf("a run wrote while the install was locked")
+	}
+	// The cache lock was given back when the scope lock was refused.
+	if _, err := os.Stat(filepath.Join(cache, "livery", "run.lock")); err != nil {
+		t.Fatalf("cache run.lock: %v", err)
+	}
+	holdFlock(t, filepath.Join(cache, "livery", "run.lock"))
+}
+
+// In a project the lock is the project root itself: no file is added to the project.
+func TestRunLockProject(t *testing.T) {
+	t.Parallel()
+	src := enginetest.Source(t, files("skill v1\n"), "v0.1.0")
+	env, proj := projEnv(t)
+	setupProject(t, env, src)
+	before := tree(t, proj)
+	if code, out, errs := runUpdate(t, env, "--project"); code != 0 {
+		t.Fatalf("update --project: exit %d: %s%s", code, out, errs)
+	}
+	if after := tree(t, proj); !equal(before, after) {
+		t.Errorf("an update with nothing to change changed the project: %v -> %v", before, after)
+	}
+	holdFlock(t, proj)
+	if code, out, errs := runUpdate(t, env, "--project"); code != 3 || !hasAll(errs, proj, "in progress", "livery update --project") {
+		t.Errorf("update --project: exit %d: %s%s", code, out, errs)
+	}
+}
+
+// A machine without a config folder yet takes only the cache lock: a run that finds nothing to
+// do creates no config folder.
+func TestRunLockNoConfigFolder(t *testing.T) {
+	t.Parallel()
+	env := enginetest.Env(t)
+	if code, out, errs := runUninstall(t, env); code != 0 || !strings.Contains(out, "nothing installed") {
+		t.Fatalf("uninstall: exit %d: %s%s", code, out, errs)
+	}
+	if _, err := os.Stat(paths.ConfigDir(env)); !os.IsNotExist(err) {
+		t.Errorf("config folder: %v, want it not created", err)
+	}
+}
