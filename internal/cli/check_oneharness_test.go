@@ -49,3 +49,20 @@ func TestCheckQuietWhenAnAgentServerReachesEveryHarness(t *testing.T) {
 		})
 	}
 }
+
+// With layer_scopes, a base server counts as shared only in the scopes base installs in: a team
+// limited to projects does not get a machine-only base's mcp/ file (#93).
+func TestCheckAgentServerPerScope(t *testing.T) {
+	t.Parallel()
+	dir := checkCopy(t)
+	writeFiles(t, dir, map[string]string{
+		"livery.json":                    `{"schema": 1, "supported_harnesses": ["kiro", "claude"], "layer_scopes": {"base": ["machine"], "teams": {"api": ["project"]}}}`,
+		"base/mcp/api-server.json":       `{"url": "http://127.0.0.1:8808/mcp"}`,
+		"teams/api/kiro/agents/api.json": agentWithServer,
+	})
+	code, out := runCheck(t, dir)
+	want := "info     mcp servers: teams/api/kiro/agents/api.json: server api-server is declared only in this kiro file, so it does not reach claude"
+	if code != 0 || strings.Count(out, want) != 1 {
+		t.Fatalf("exit %d, want 0 and %q once:\n%s", code, want, out)
+	}
+}

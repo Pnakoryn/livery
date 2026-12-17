@@ -3,6 +3,7 @@ package content
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"slices"
 	"sort"
 
@@ -61,11 +62,46 @@ func parseLayerScopes(raw json.RawMessage) (LayerScopes, error) {
 	bad := func(what string) error {
 		return exit.Usagef("livery.json: layer_scopes %s; write it as {\"base\": [\"machine\"], \"teams\": {\"<team>\": [\"project\"]}} with the scopes machine and project, then run livery check DIR", what)
 	}
+	// The keys are matched exactly and once each, as at the top level of livery.json:
+	// encoding/json would take "Base" for base and let a repeated team's last entry win.
 	var l LayerScopes
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if bytes.Equal(raw, []byte("null")) || dec.Decode(&l) != nil {
+	top, dup, ok := objectMembers(raw)
+	if !ok {
 		return l, bad("is not an object with base and teams")
+	}
+	if dup != "" {
+		return l, bad("has the key " + JSONString(dup) + " twice")
+	}
+	// Sorted, so a layer_scopes with several problems always names the same one first.
+	for _, key := range slices.Sorted(maps.Keys(top)) {
+		value := top[key]
+		switch key {
+		case "base":
+			if json.Unmarshal(value, &l.Base) != nil {
+				return l, bad("base is not a list of scopes")
+			}
+		case "teams":
+			if bytes.Equal(value, []byte("null")) {
+				continue
+			}
+			teams, dup, ok := objectMembers(value)
+			if !ok {
+				return l, bad("teams is not an object of team names")
+			}
+			if dup != "" {
+				return l, bad("teams lists team " + JSONString(dup) + " twice")
+			}
+			l.Teams = map[string][]string{}
+			for _, name := range slices.Sorted(maps.Keys(teams)) {
+				var scopes []string
+				if json.Unmarshal(teams[name], &scopes) != nil {
+					return l, bad("teams." + JSONString(name) + " is not a list of scopes")
+				}
+				l.Teams[name] = scopes
+			}
+		default:
+			return l, bad("has the unknown key " + JSONString(key) + " (only base and teams, in lowercase)")
+		}
 	}
 	check := func(name string, scopes []string) error {
 		if scopes == nil {
@@ -97,4 +133,33 @@ func parseLayerScopes(raw json.RawMessage) (LayerScopes, error) {
 		}
 	}
 	return l, nil
+}
+
+// objectMembers reads raw as one JSON object and returns its members. dup is the first key that
+// appears twice; ok is false when raw is not an object.
+func objectMembers(raw []byte) (members map[string]json.RawMessage, dup string, ok bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, "", false
+	}
+	members = map[string]json.RawMessage{}
+	for dec.More() {
+		t, err := dec.Token()
+		key, isKey := t.(string)
+		if err != nil || !isKey {
+			return nil, "", false
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, "", false
+		}
+		if _, seen := members[key]; seen && dup == "" {
+			dup = key
+		}
+		members[key] = v
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, "", false
+	}
+	return members, dup, true
 }

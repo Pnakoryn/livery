@@ -193,6 +193,9 @@ func (d *doctorRun) checkSource(cfg config.Config) (engine.Prepared, bool) {
 		}
 		return p, false
 	}
+	if p.ScopeNote != "" {
+		d.line("info", "scope", p.ScopeNote, "")
+	}
 	if c := cfg.Channel; c != "stable" && c != "next" && p.Resolved.Newest != "" && source.Newer(p.Resolved.Newest, c) {
 		d.line("info", "release", fmt.Sprintf("%s is the newest release, the channel is pinned to %s", p.Resolved.Newest, c), "livery setup"+projectArg(d.env)+" --channel stable")
 	}

@@ -167,6 +167,9 @@ func (c *change) report(command string, plan, strict bool, stdout io.Writer) err
 	for _, n := range p.Notes {
 		_, _ = fmt.Fprintf(stdout, "note    %s\n", n)
 	}
+	if p.ScopeNote != "" {
+		_, _ = fmt.Fprintf(stdout, "note    %s\n", p.ScopeNote)
+	}
 	for _, u := range p.Unset {
 		if command == "update" && !changes(p.Result, u) {
 			continue

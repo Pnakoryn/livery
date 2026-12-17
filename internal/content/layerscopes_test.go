@@ -52,6 +52,14 @@ func TestLayerScopesRejects(t *testing.T) {
 		"bad team name":   `{"teams": {"Web_App": ["project"]}}`,
 		"team without":    `{"teams": {"web": null}}`,
 		"team empty list": `{"teams": {"web": []}}`,
+		// Keys are exact and appear once (#93).
+		"capital key":   `{"Base": ["machine"]}`,
+		"upper teams":   `{"TEAMS": {"web": ["project"]}}`,
+		"repeated key":  `{"base": ["machine"], "base": ["project"]}`,
+		"repeated team": `{"teams": {"web": ["project"], "web": ["machine"]}}`,
+		"teams not obj": `{"teams": ["web"]}`,
+		"team not list": `{"teams": {"web": "project"}}`,
+		"base not list": `{"base": "machine"}`,
 	} {
 		if _, err := manifest(t, `{"schema": 1, "layer_scopes": `+value+`}`); err == nil || !strings.Contains(err.Error(), "layer_scopes") {
 			t.Errorf("%s: err %v, want a layer_scopes error", name, err)
