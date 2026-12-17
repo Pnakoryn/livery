@@ -11,7 +11,9 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/Pnakoryn/livery/internal/adapter"
 	"github.com/Pnakoryn/livery/internal/exit"
@@ -434,6 +436,37 @@ func TestComputeEntriesBlockedPath(t *testing.T) {
 	}
 	if len(res.Lock.Merged) != 0 {
 		t.Fatalf("merged %v", res.Lock.Merged)
+	}
+}
+
+// A FIFO at a shared file's path is kept, not read: a read would block until something writes
+// to it.
+func TestComputeEntriesFIFOIsKept(t *testing.T) {
+	home := t.TempDir()
+	pipe := filepath.Join(home, "m.json")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plans := []adapter.Plan{{Entries: []adapter.Entry{
+		{Path: pipe, Key: "k", Name: "n", Value: json.RawMessage(`1`), Origin: "o"},
+	}}}
+	done := make(chan struct{})
+	var res Result
+	var err error
+	go func() {
+		res, err = Compute(plans, lock.Lock{}, lock.Lock{Livery: "0.1.0", Source: "s", Commit: "c0ffee"}, lock.Scope{Home: home}, "", true)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Compute blocked reading the FIFO")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Actions) != 1 || res.Actions[0].Op != KeptYours {
+		t.Fatalf("actions %+v", res.Actions)
 	}
 }
 
