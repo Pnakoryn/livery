@@ -14,6 +14,13 @@
 - Two exit codes changed, for scripts that check them: a local `--source` (or `source` key) path
   that does not exist now exits 2 (was 3), and a layer folder or file livery cannot read, such as
   one without read permission, now exits 3 (was 2).
+- `layer_scopes` in livery.json is read strictly: a key other than `base` and `teams` (such as
+  `Base`) and a key or team given twice are refused with exit 2, in `check`, `setup` and
+  `update`. Run `livery check` on the shared repository before you move its CI or its team to
+  0.7.0.
+- A run also locks the folder of its lock (`~/.config/livery/`, or the project root), so a
+  second `setup`, `update` or `uninstall` of the same install exits 3 even when it uses another
+  `XDG_CACHE_HOME`.
 
 ## Upgrading to 0.5.0
 
