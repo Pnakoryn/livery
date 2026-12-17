@@ -75,8 +75,10 @@ type setupRun struct {
 	// asked is set once setup asked a question: it then asks "Apply?" before it writes.
 	asked bool
 	// path is the config file; found says whether it existed.
-	path    string
-	found   bool
+	path  string
+	found bool
+	// loaded is the saved config as it was read, before the run lock.
+	loaded  []byte
 	fetcher *engine.Fetcher
 }
 
@@ -252,6 +254,7 @@ func (s *setupRun) retryCommand() string {
 // loadConfig reads the saved config of the scope and puts the flags given on top.
 func (s *setupRun) loadConfig() (config.Config, error) {
 	s.path = paths.ConfigFile(s.env)
+	s.loaded = configSnapshot(s.env)
 	cfg, found, err := config.Load(s.path, "livery setup"+projectArg(s.env))
 	if err != nil {
 		return cfg, err
@@ -364,14 +367,14 @@ func (s *setupRun) showPlan(cfg config.Config) error {
 		return err
 	}
 	_, _ = fmt.Fprintf(s.stdout, "config  would save %s: %s\n", s.path, line.Bytes())
-	_, err = prepareChange(s.fetcher, "setup", cfg, true, s.adopt, s.strict, s.stdout, s.env)
+	_, err = prepareChange(s.fetcher, "setup", cfg, s.loaded, true, s.adopt, s.strict, s.stdout, s.env)
 	return err
 }
 
 // apply prepares and reports the change, asks "Apply?" when setup asked a question before,
 // then saves the config and applies the change. A no writes nothing.
 func (s *setupRun) apply(cfg config.Config) error {
-	c, err := prepareChange(s.fetcher, "setup", cfg, false, s.adopt, s.strict, s.stdout, s.env)
+	c, err := prepareChange(s.fetcher, "setup", cfg, s.loaded, false, s.adopt, s.strict, s.stdout, s.env)
 	if err != nil {
 		return err
 	}

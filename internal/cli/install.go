@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -83,13 +85,24 @@ type change struct {
 // prepareChange computes the change for cfg and reports it: the header, the list, the notes and,
 // with plan, the full diff and the plan line; without plan the diff of the items the user edited.
 // update and setup both call it. Without plan it takes the run lock (before the fetch) and the
-// caller releases it with change.release once applyChange returned.
-func prepareChange(f *engine.Fetcher, command string, cfg config.Config, plan, adopt, strict bool, stdout io.Writer, env adapter.Env) (*change, error) {
+// caller releases it with change.release once applyChange returned. loaded is the saved config
+// as the run read it (configSnapshot) before the lock: when another run saved a new one in
+// between, this run stops instead of applying the old one.
+func prepareChange(f *engine.Fetcher, command string, cfg config.Config, loaded []byte, plan, adopt, strict bool, stdout io.Writer, env adapter.Env) (*change, error) {
 	c := &change{cfg: cfg, release: func() {}}
 	if !plan {
 		release, err := takeRunLock(env, command)
 		if err != nil {
 			return nil, err
+		}
+		if !bytes.Equal(configSnapshot(env), loaded) {
+			release()
+			// setup's retry carries every choice as a flag, so no question is asked again.
+			retry := "livery " + command + projectArg(env)
+			if command == "setup" {
+				retry = projectCommandPrefix(env) + strings.TrimSuffix(planCommand(command, cfg, env.Project != "", adopt, strict), " --plan")
+			}
+			return nil, exit.Environmentf("%s changed after this run read it (another livery run saved it); run %s again", paths.ConfigFile(env), retry)
 		}
 		c.release = release
 	}
@@ -115,6 +128,13 @@ func prepareChange(f *engine.Fetcher, command string, cfg config.Config, plan, a
 		return nil, err
 	}
 	return c, nil
+}
+
+// configSnapshot is the content of the saved config of env's scope; nil when it cannot be read
+// (config.Load reports why).
+func configSnapshot(env adapter.Env) []byte {
+	data, _ := os.ReadFile(paths.ConfigFile(env))
+	return data
 }
 
 func compatibilityPreview(err error, cfg config.Config, adopt, strict bool, env adapter.Env) error {

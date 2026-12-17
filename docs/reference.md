@@ -128,7 +128,9 @@ not in the cache; run `livery update` first.
 Only one `setup`, `update` or `uninstall` writes at a time: each run locks the cache's `run.lock`
 and the folder of its lock (`~/.config/livery/`, or the project root). A second run exits 3
 naming the locked path; `--plan`, `list` and `doctor` take no lock. Runs with different
-`XDG_CACHE_HOME` folders still exclude each other when they write the same lock.
+`XDG_CACHE_HOME` folders still exclude each other when they write the same lock (not on the first
+setup of a machine, before its config folder exists). A run whose config another run saved anew
+between reading it and taking the lock exits 3 and names the command to run again.
 
 ## Paths per harness
 
