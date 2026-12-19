@@ -16,6 +16,8 @@ import (
 func (c claude) ListFormats(env adapter.Env) []adapter.ListFormat {
 	file := filepath.Join(c.Root(env), "settings.json")
 	return []adapter.ListFormat{
+		{Path: file, Key: "permissions.allow", Kind: adapter.ListString},
+		{Path: file, Key: "permissions.ask", Kind: adapter.ListString},
 		{Path: file, Key: "permissions.deny", Kind: adapter.ListString},
 		{Path: file, Key: "hooks.", Kind: adapter.ListObject},
 	}
@@ -36,10 +38,30 @@ var eventName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 // ahead unless it sets onFailure to "block" (Claude Code 2.1.295 or later).
 var failClosedEvents = map[string]bool{"PreToolUse": true, "PermissionRequest": true}
 
+// permissionLists are the arrays below "permissions" a layer may add rules to.
+var permissionLists = map[string]bool{"allow": true, "ask": true, "deny": true}
+
+// installedKeys names what settingsEntries accepts, for its error messages.
+const installedKeys = "permissions.allow, permissions.ask, permissions.deny and hooks"
+
+// oneServerMCPRule reports whether rule grants tools of one named MCP server only:
+// mcp__<server>__<tool>, where <server> is not empty and holds no *, <tool> is not empty (it
+// may be * or a glob), and the rule holds no "(". A layer's allow rule approves a tool on every
+// developer's machine, so nothing wider is installed. Claude Code itself skips an allow glob
+// without a literal mcp__<server>__ prefix and an mcp__ rule with parentheses.
+func oneServerMCPRule(rule string) bool {
+	rest, ok := strings.CutPrefix(rule, "mcp__")
+	if !ok || strings.Contains(rule, "(") {
+		return false
+	}
+	server, tool, ok := strings.Cut(rest, "__")
+	return ok && server != "" && !strings.Contains(server, "*") && tool != ""
+}
+
 // settingsEntries turns one settings/<name>.json into entries of settings.json (file): every
-// string of permissions.deny is one element of that array, every matcher group of hooks.<Event>
-// one element of that event's array. Only those two keys are accepted: everything else in
-// settings.json stays the user's.
+// string of permissions.allow, permissions.ask and permissions.deny is one element of that
+// array, every matcher group of hooks.<Event> one element of that event's array. Only those keys
+// are accepted: everything else in settings.json stays the user's.
 func settingsEntries(file string, data []byte, origin string) ([]adapter.Entry, []string, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(data, &top); err != nil || top == nil {
@@ -55,18 +77,21 @@ func settingsEntries(file string, data []byte, origin string) ([]adapter.Entry, 
 				return nil, nil, fmt.Errorf("permissions must be a JSON object")
 			}
 			for _, pk := range sortedKeys(perms) {
-				if pk != "deny" {
-					return nil, nil, fmt.Errorf("permissions.%s is not installed: only permissions.deny and hooks are", pk)
+				if !permissionLists[pk] {
+					return nil, nil, fmt.Errorf("permissions.%s is not installed: only %s are", pk, installedKeys)
 				}
-				var deny []string
-				if err := json.Unmarshal(perms[pk], &deny); err != nil || deny == nil {
-					return nil, nil, fmt.Errorf("permissions.deny must be an array of strings")
+				var rules []string
+				if err := json.Unmarshal(perms[pk], &rules); err != nil || rules == nil {
+					return nil, nil, fmt.Errorf("permissions.%s must be an array of strings", pk)
 				}
-				for _, rule := range deny {
+				for _, rule := range rules {
 					if rule == "" {
-						return nil, nil, fmt.Errorf("permissions.deny has an empty rule")
+						return nil, nil, fmt.Errorf("permissions.%s has an empty rule", pk)
 					}
-					entries = append(entries, adapter.Entry{Path: file, Key: "permissions.deny", Name: rule, List: true, Origin: origin})
+					if pk == "allow" && !oneServerMCPRule(rule) {
+						return nil, nil, fmt.Errorf("permissions.allow: %q is not installed: a layer may allow only one MCP server's tools, as mcp__<server>__* or mcp__<server>__<tool> (a * in the tool name is allowed, a ( is not)", rule)
+					}
+					entries = append(entries, adapter.Entry{Path: file, Key: "permissions." + pk, Name: rule, List: true, Origin: origin})
 				}
 			}
 		case "hooks":
@@ -94,7 +119,7 @@ func settingsEntries(file string, data []byte, origin string) ([]adapter.Entry, 
 				}
 			}
 		default:
-			return nil, nil, fmt.Errorf("%s is not installed: only permissions.deny and hooks are", k)
+			return nil, nil, fmt.Errorf("%s is not installed: only %s are", k, installedKeys)
 		}
 	}
 	return entries, notes, nil

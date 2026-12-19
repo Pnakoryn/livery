@@ -734,7 +734,7 @@ func TestJourneys(t *testing.T) {
 		writeFile(t, j.path(".claude/settings.json"), mine)
 		commit(t, j.src, "v0.1.1", func() {
 			writeFile(t, filepath.Join(j.src, "base/claude/settings/guard.json"), `{
-  "permissions": {"deny": ["Read(./.env)"]},
+  "permissions": {"deny": ["Read(./.env)"], "allow": ["mcp__db__run_query"], "ask": ["mcp__db__*"]},
   "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
     {"type": "command", "command": "$HOME/.claude/hooks/guard.sh", "timeout": 5, "onFailure": "block"}]}]}
 }
@@ -746,7 +746,9 @@ func TestJourneys(t *testing.T) {
 		})
 		out, _ := j.expect(0, "setup", "--source", j.src, "--harness", "claude")
 		j.has(out, "write   ~/.claude/hooks/guard.sh", "set     ~/.claude/settings.json permissions.deny[Read(./.env)]",
-			"set     ~/.claude/settings.json hooks.PreToolUse[")
+			"set     ~/.claude/settings.json hooks.PreToolUse[",
+			"set     ~/.claude/settings.json permissions.allow[mcp__db__run_query]",
+			"set     ~/.claude/settings.json permissions.ask[mcp__db__*]")
 		if fi, err := os.Stat(j.path(".claude/hooks/guard.sh")); err != nil || fi.Mode().Perm()&0o100 == 0 {
 			t.Errorf("guard.sh is not executable: %v, %v", fi, err)
 		}
@@ -774,9 +776,23 @@ func TestJourneys(t *testing.T) {
 		out, _ = j.expect(0, "update")
 		j.has(out, "up to date")
 
+		// An allow rule changed by hand is a different rule: doctor reports the team's as
+		// missing, and update adds it again beside the developer's.
+		settings := readFile(t, j.path(".claude/settings.json"))
+		writeFile(t, j.path(".claude/settings.json"), strings.Replace(settings, `"mcp__db__run_query"`, `"mcp__db__list_tables"`, 1))
+		out, _ = j.expect(1, "doctor")
+		j.has(out, "finding  missing: ~/.claude/settings.json permissions.allow[mcp__db__run_query] -> livery update")
+		out, _ = j.expect(0, "update")
+		j.has(out, "set     ~/.claude/settings.json permissions.allow[mcp__db__run_query]")
+		if got := readFile(t, j.path(".claude/settings.json")); !strings.Contains(got, `"mcp__db__list_tables"`) {
+			t.Errorf("update lost the developer's own allow rule:\n%s", got)
+		}
+
 		j.expect(0, "uninstall")
 		if got := readFile(t, j.path(".claude/settings.json")); strings.Contains(got, "guard.sh") || strings.Contains(got, "Read(./.env)") ||
-			!strings.Contains(got, "mine.sh") || !strings.Contains(got, `"Read(./secrets/**)"`) {
+			strings.Contains(got, "mcp__db__run_query") || strings.Contains(got, "mcp__db__*") ||
+			!strings.Contains(got, "mine.sh") || !strings.Contains(got, `"Read(./secrets/**)"`) ||
+			!strings.Contains(got, `"Bash(git status)"`) || !strings.Contains(got, `"mcp__db__list_tables"`) {
 			t.Errorf("uninstall left livery's entries or lost the user's:\n%s", got)
 		}
 		if exists(j.path(".claude/hooks/guard.sh")) {
