@@ -23,7 +23,7 @@ base/
   kiro/                      # files only Kiro understands
   claude/agents/             # Claude Code subagents, copied as they are
   claude/hooks/              # scripts for Claude Code hooks, copied as they are
-  claude/settings/<name>.json  # Claude Code hooks and deny rules, merged into settings.json
+  claude/settings/<name>.json  # Claude Code hooks and permission rules, merged into settings.json
 teams/<team>/                # same shape as base/
 ```
 
@@ -104,13 +104,17 @@ to no item: it is not installed, but `check` reports it the same way.
     `hooks/` below the Claude Code folder.
   - `settings/<name>.json`: permission rules and hooks, merged into `settings.json` (in the
     Claude Code folder, or `.claude/settings.json` in a project). One file per concern
-    (`guard.json`, `deny-secrets.json`) so that layers combine by file name. Only two keys are
-    accepted; livery owns exactly the elements it adds and leaves everything else in
-    `settings.json` as it is.
+    (`guard.json`, `deny-secrets.json`) so that layers combine by file name. Only
+    `permissions.allow`, `permissions.ask`, `permissions.deny` and `hooks` are accepted; livery
+    owns exactly the elements it adds and leaves everything else in `settings.json` as it is.
 
     ```json
     {
-      "permissions": {"deny": ["Read(./.env)", "Read(~/.ssh/**)"]},
+      "permissions": {
+        "deny": ["Read(./.env)", "Read(~/.ssh/**)"],
+        "allow": ["mcp__db__list_tables", "mcp__db__run_query"],
+        "ask": ["mcp__db__*"]
+      },
       "hooks": {
         "PreToolUse": [
           {"matcher": "Bash", "hooks": [
@@ -121,14 +125,25 @@ to no item: it is not installed, but `check` reports it the same way.
     }
     ```
 
-    Every string of `permissions.deny` is one element, and every matcher group of an event is one
-    element of that event's array. Elements are told apart by their content (for a group, the
+    An `allow` rule approves a tool on every developer's machine, so a layer may only allow the
+    tools of one named MCP server: `mcp__<server>__*` for all of them, `mcp__<server>__<tool>` for
+    one, or a glob over tool names (`mcp__db__get_*`). Any other `allow` rule (`Bash(*)`,
+    `mcp__*`, the bare `mcp__db`, a rule with parentheses) is refused: a finding in `livery
+    check`, exit 2 in `setup` and `update`. `ask` and `deny` take any rule. livery does not check
+    that the server is one a layer ships: the rule approves whatever server a developer has by
+    that name. Claude Code joins server and tool names with `__`, so a glob such as `mcp__db__*`
+    may also match a server whose own name starts with `db__`; avoid `__` in server names. Claude Code checks deny rules first, then ask, then
+    allow, whatever file they come from, so a base `deny` beats a team `allow`.
+
+    Every string of `permissions.allow`, `permissions.ask` and `permissions.deny` is one element,
+    and every matcher group of an event is one element of that event's array. Elements are told apart by their content (for a group, the
     JSON with sorted keys), not by position or layout. A matching unowned rule or group stays
     the developer's unless that run uses `--adopt`. Uninstall can remove elements that livery
     added or adopted.
     An element has no value a developer could "edit": a group changed by hand is a different
-    group, so the next `update` adds the team's again beside it. To change a team's hook, change
-    it in the shared repository, or replace the file by the same name in the personal layer.
+    group (or rule), so the next `update` adds the team's again beside it. To change a team's hook
+    or decline its grant, change it in the shared repository, or replace the file by the same name
+    in the personal layer.
 
     A hook that guards something (a `PreToolUse` or `PermissionRequest` command or http hook)
     should set `"onFailure": "block"`: otherwise a hook that crashes, cannot start or times out

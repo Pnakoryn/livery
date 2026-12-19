@@ -2,6 +2,7 @@ package claude
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -267,7 +268,7 @@ func TestSettingsRefused(t *testing.T) {
 	for body, want := range map[string]string{
 		`[]`:                                                   "must be a JSON object",
 		`{"model": "opus"}`:                                    "model is not installed",
-		`{"permissions": {"allow": ["x"]}}`:                    "permissions.allow is not installed",
+		`{"permissions": {"defaultMode": "x"}}`:                "permissions.defaultMode is not installed",
 		`{"permissions": {"deny": [1]}}`:                       "permissions.deny must be an array of strings",
 		`{"permissions": {"deny": [""]}}`:                      "empty rule",
 		`{"hooks": {"Pre.Tool": []}}`:                          "not an event name",
@@ -275,6 +276,57 @@ func TestSettingsRefused(t *testing.T) {
 		`{"hooks": {"Stop": ["x"]}}`:                           "must be a JSON object",
 		`{"hooks": {"Stop": [{"hooks": [{"command": "x"}]}]}}`: `needs a "type"`,
 		`{`: "must be a JSON object",
+	} {
+		_, err := New().Render([]content.Item{settingsItem("settings/g.json", body)}, env(nil))
+		var ee *exit.Error
+		if !errors.As(err, &ee) || ee.Code != exit.Usage || !strings.Contains(err.Error(), want) || !strings.HasPrefix(err.Error(), "base: claude/settings/g.json: ") {
+			t.Errorf("%s: err = %v, want %q", body, err, want)
+		}
+	}
+}
+
+// A layer's allow rule approves a tool on every developer's machine: only rules that name one
+// MCP server are installed. ask takes any rule, like deny.
+func TestSettingsAllowAndAsk(t *testing.T) {
+	for _, rule := range []string{"mcp__db__*", "mcp__db__run_query", "mcp__db__get_*", "mcp__my-srv__*"} {
+		body := fmt.Sprintf(`{"permissions": {"allow": [%q], "ask": ["Bash(rm *)"]}}`, rule)
+		p := render(t, env(nil), settingsItem("settings/g.json", body))
+		got := map[string]string{}
+		for _, e := range p.Entries {
+			if e.Path != "/h/.claude/settings.json" || !e.List || e.Origin != "base: claude/settings/g.json" {
+				t.Errorf("%s: entry %+v", rule, e)
+			}
+			got[e.Key] = e.Name
+		}
+		if len(p.Entries) != 2 || got["permissions.allow"] != rule || got["permissions.ask"] != "Bash(rm *)" {
+			t.Errorf("%s: entries %+v", rule, p.Entries)
+		}
+	}
+	project := adapter.Env{Home: "/h", Project: "/p", Getenv: func(string) string { return "" }}
+	p := render(t, project, settingsItem("settings/g.json", `{"permissions": {"allow": ["mcp__db__*"]}}`))
+	if len(p.Entries) != 1 || p.Entries[0].Path != "/p/.claude/settings.json" || p.Entries[0].Key != "permissions.allow" {
+		t.Errorf("project: entries %+v", p.Entries)
+	}
+	formats := map[string]bool{}
+	for _, f := range (claude{}).ListFormats(project) {
+		formats[f.Path+" "+f.Key] = f.Kind == adapter.ListString
+	}
+	for _, k := range []string{"permissions.allow", "permissions.ask"} {
+		if !formats["/p/.claude/settings.json "+k] {
+			t.Errorf("ListFormats lacks %s as a list of strings: %v", k, formats)
+		}
+	}
+	for body, want := range map[string]string{
+		`{"permissions": {"allow": ["Bash(*)"]}}`:         `permissions.allow: "Bash(*)" is not installed: a layer may allow only one MCP server's tools`,
+		`{"permissions": {"allow": ["mcp__*"]}}`:          `"mcp__*" is not installed`,
+		`{"permissions": {"allow": ["mcp__db"]}}`:         `"mcp__db" is not installed`,
+		`{"permissions": {"allow": ["mcp__*__x"]}}`:       `"mcp__*__x" is not installed`,
+		`{"permissions": {"allow": ["mcp____x"]}}`:        `"mcp____x" is not installed`,
+		`{"permissions": {"allow": ["mcp__db__"]}}`:       `"mcp__db__" is not installed`,
+		`{"permissions": {"allow": ["mcp__db__x(arg)"]}}`: `"mcp__db__x(arg)" is not installed`,
+		`{"permissions": {"allow": [""]}}`:                "permissions.allow has an empty rule",
+		`{"permissions": {"allow": [1]}}`:                 "permissions.allow must be an array of strings",
+		`{"permissions": {"ask": [""]}}`:                  "permissions.ask has an empty rule",
 	} {
 		_, err := New().Render([]content.Item{settingsItem("settings/g.json", body)}, env(nil))
 		var ee *exit.Error

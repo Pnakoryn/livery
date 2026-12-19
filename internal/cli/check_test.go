@@ -90,6 +90,21 @@ func TestCheckDeclaredTeamOverlap(t *testing.T) {
 	}
 }
 
+// A layer's allow rule that is wider than one MCP server's tools is a finding, not a write.
+func TestCheckRejectsAWideAllowRule(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"livery.json":                      `{"schema":1,"supported_harnesses":["claude"]}`,
+		"teams/api/claude/settings/a.json": `{"permissions":{"allow":["Bash(*)"]}}`,
+	})
+	if code, out := runCheck(t, dir); code != 1 || !hasAll(out,
+		"finding  render claude:", "team:api: claude/settings/a.json", `"Bash(*)" is not installed`, "mcp__<server>__*",
+	) {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+}
+
 func TestCheckTeamCombinationSettings(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

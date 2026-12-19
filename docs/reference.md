@@ -141,7 +141,7 @@ On the machine:
 | Skills | `~/.kiro/skills/<name>/` | `~/.claude/skills/<name>/` | `~/.config/opencode/skills/<name>/` |
 | Instructions | `~/.kiro/steering/<name>.md` | `~/.claude/rules/<name>.md` | `~/.config/opencode/livery/instructions/<name>.md`, plus one element of `instructions` in the opencode config (`opencode.json`, or `opencode.jsonc` when that file exists) that points at that folder |
 | MCP servers | `mcpServers` in `~/.kiro/settings/mcp.json` | `mcpServers` in `~/.claude.json` | `mcp.servers` in `~/.config/opencode/opencode.json`, or in `opencode.jsonc` there when that file exists |
-| Harness-only files | `kiro/<dir>/<path>` to `~/.kiro/<dir>/<path>` (`<dir>`: `steering`, `agents`, `hooks`, `workflows`) | Claude Code subagents and hook scripts: `claude/agents/<path>` and `claude/hooks/<path>` to `~/.claude/<dir>/<path>`; `claude/settings/<name>.json` merged into `permissions.deny` and `hooks.<Event>` of `~/.claude/settings.json` | not supported |
+| Harness-only files | `kiro/<dir>/<path>` to `~/.kiro/<dir>/<path>` (`<dir>`: `steering`, `agents`, `hooks`, `workflows`) | Claude Code subagents and hook scripts: `claude/agents/<path>` and `claude/hooks/<path>` to `~/.claude/<dir>/<path>`; `claude/settings/<name>.json` merged into `permissions.allow` (one MCP server's tools only), `permissions.ask`, `permissions.deny` and `hooks.<Event>` of `~/.claude/settings.json` | not supported |
 | Moves the folder | `KIRO_HOME` | `CLAUDE_CONFIG_DIR` | `XDG_CONFIG_HOME` |
 
 In a project (`<project>` is the project root):

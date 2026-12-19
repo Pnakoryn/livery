@@ -218,7 +218,7 @@ that move the folders.
 | Skills | `~/.kiro/skills/<name>/` | `~/.claude/skills/<name>/` | `~/.config/opencode/skills/<name>/` |
 | Instructions (always on, or only for files that match patterns) | `~/.kiro/steering/<name>.md` | `~/.claude/rules/<name>.md` | `~/.config/opencode/livery/instructions/<name>.md`, listed in `instructions` of `opencode.json` (`opencode.jsonc` when that file exists); **file patterns are not supported: the instruction applies to every file** |
 | MCP servers | `mcpServers` in `~/.kiro/settings/mcp.json` | `mcpServers` in `~/.claude.json` | `mcp.servers` in `~/.config/opencode/opencode.json` (`opencode.jsonc` when that file exists) |
-| Hooks and permission rules | hook files in `kiro/hooks/`, copied as they are | `hooks` and `permissions.deny` in `~/.claude/settings.json`, from `claude/settings/<name>.json` | not supported |
+| Hooks and permission rules | hook files in `kiro/hooks/`, copied as they are | `hooks`, `permissions.deny`, `permissions.ask` and `permissions.allow` (one MCP server's tools only) in `~/.claude/settings.json`, from `claude/settings/<name>.json` | not supported |
 
 ## Where to read on
 
