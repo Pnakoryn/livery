@@ -1,12 +1,12 @@
 # Livery upgrade notes
 
-## Upgrading to the next release
+## Upgrading to 0.8.0
 
 - A layer's `claude/settings/<name>.json` may now carry `permissions.allow` (one MCP server's
   tools only, such as `mcp__db__*`) and `permissions.ask`, beside `deny` and `hooks`. Nothing
-  to do: a layer without them installs as before. livery older than this release refuses such a
-  layer (`permissions.allow is not installed`), so move every developer to this release before a
-  layer ships one.
+  to do: a layer without them installs as before. livery 0.7.2 and older refuses such a layer
+  (`permissions.allow is not installed`), so move every developer to 0.8.0 before a layer ships
+  one.
 
 ## Upgrading to 0.7.1
 
